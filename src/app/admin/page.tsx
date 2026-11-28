@@ -20,7 +20,7 @@ export default async function AdminHome() {
         <Stat dark={false} label="Organizer" value={s.organizers ?? 0} note={s.organizers_pending ? `รออนุมัติ ${s.organizers_pending}` : undefined} />
         <Stat dark={false} label="กิจกรรมทั้งหมด" value={s.events ?? 0} note={`เปิดอยู่ ${s.events_active ?? 0} · รออนุมัติ ${s.events_pending ?? 0}`} />
         <Stat dark={false} label="การสมัคร" value={(s.registrations ?? 0).toLocaleString()} />
-        <Stat dark={false} label="รอบวิ่ง" value={(s.sessions ?? 0).toLocaleString()} note={`7 วันล่าสุด ${s.sessions_7d ?? 0}`} />
+        <Stat dark={false} label="รอบวิ่ง" value={(s.sessions ?? 0).toLocaleString()} note={`เริ่มใน 7 วันล่าสุด ${s.sessions_7d ?? 0}`} />
       </section>
       <section className="rounded-2xl border border-line-light bg-white">
         <h2 className="border-b border-line-light px-5 py-4 font-semibold">กิจกรรมล่าสุดในระบบ</h2>

@@ -2,7 +2,7 @@ import "server-only";
 import type { Query } from "firebase-admin/firestore";
 import { db } from "@/lib/firebase/admin";
 import { C, col, ref, getDoc, list, count, listIn, newId, nowIso, fail, pairId, type WithId } from "./core";
-import { getProfile, isFriend, notify, profileMap, profileByUsername, type Actor } from "./users";
+import { getProfile, isFriend, notify, notifCol, profileMap, profileByUsername, type Actor } from "./users";
 import { genCode } from "@/lib/run-engine";
 import { monthDistance } from "./runs";
 import { ACTIVE_STATUSES, type Appointment, type EventDoc, type Follow, type GroupMember, type GroupRun, type Invite, type NotificationDoc, type Organizer, type Profile, type RaceResult, type Registration, type RunSession, type UserDoc } from "./types";
@@ -257,7 +257,7 @@ export async function sendReminders(now = Date.now()) {
     for (const r of regs) {
       const res = await getDoc<RaceResult>(C.results, r.id);
       if (res?.completed) continue;
-      const already = await count(col(C.notifications).where("user_id", "==", r.user_id).where("data.registration_id", "==", r.id).limit(1));
+      const already = await count(notifCol(r.user_id).where("data.registration_id", "==", r.id).limit(1));
       if (already) continue;
       const target = e.distances.find((d) => d.id === r.distance_id)?.distance_m ?? 0;
       const left = Math.max(target - (res?.distance_m ?? 0), 0) / 1000;
@@ -278,7 +278,7 @@ export async function adminStats() {
     c(col(C.events)), c(col(C.events).where("status", "in", ACTIVE_STATUSES)), c(col(C.events).where("status", "==", "pending_approval")),
     c(col(C.registrations).where("status", "==", "registered")),
     c(col(C.sessions).where("status", "==", "finished")),
-    c(col(C.sessions).where("status", "==", "finished").where("started_at", ">", weekAgo)),
+    c(col(C.sessions).where("started_at", ">", weekAgo)),
     c(col(C.results).where("status", "==", "pending")),
   ]);
   return { users, runners, organizers: orgs, organizers_pending: orgsPending, events, events_active: eventsActive, events_pending: eventsPending, registrations: regs, sessions, sessions_7d: sessions7, results_pending: resultsPending };
@@ -317,7 +317,7 @@ export async function exportUserData(uid: string) {
   const [user, profile, prefs, consents, regs, sessions, results, photos, follows, followers, appts, invites, notifications] = await Promise.all([
     getDoc<UserDoc>(C.users, uid), getProfile(uid), getDoc(C.prefs, uid), by(C.consents), by<Registration>(C.registrations),
     by<RunSession>(C.sessions), by<RaceResult>(C.results), by(C.photos), by(C.follows, "follower_id"), by(C.follows, "followee_id"),
-    by(C.appointments, "owner_id"), by(C.invites), by<NotificationDoc>(C.notifications),
+    by(C.appointments, "owner_id"), by(C.invites), list<NotificationDoc>(notifCol(uid)),
   ]);
   return { exported_at: nowIso(), user, profile, prefs, consents, registrations: regs, sessions, results, photos, following: follows, followers, appointments: appts, invites, notifications };
 }

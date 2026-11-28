@@ -103,6 +103,8 @@ export async function adminUpdateUser(actor: Actor, target: string, patch: { rol
 }
 
 // ---------- notifications ----------
+// Stored per user (users/{uid}/notifications) so "newest first" needs no composite index.
+export const notifCol = (uid: string) => ref(C.users, uid).collection(C.notifications);
 
 const PREF_OF: Partial<Record<NotifType, keyof Prefs>> = {
   event_open: "event_open", due: "due", invite: "invite", appointment: "appointment", follow: "follow", goal: "goal", result: "result",
@@ -113,7 +115,7 @@ export async function notify(uid: string, type: NotifType, title: string, body: 
   const key = PREF_OF[type];
   if (key && !prefs[key]) return;
   const now = nowIso();
-  const nRef = col(C.notifications).doc();
+  const nRef = notifCol(uid).doc();
   const doc: NotificationDoc = { user_id: uid, type, title, body, link, data, read_at: null, pushed_at: null, created_at: now };
   await nRef.set(doc);
 
@@ -149,21 +151,22 @@ export async function deletePushToken(uid: string, token: string) {
 export const pushTokenCount = (uid: string) => count(col(C.pushTokens).where("user_id", "==", uid));
 
 export async function listNotifications(uid: string, limit = 100) {
-  const rows = await list<NotificationDoc>(col(C.notifications).where("user_id", "==", uid).orderBy("created_at", "desc").limit(limit));
+  const rows = await list<NotificationDoc>(notifCol(uid).orderBy("created_at", "desc").limit(limit));
   return rows;
 }
-export const unreadCount = (uid: string) => count(col(C.notifications).where("user_id", "==", uid).where("read_at", "==", null));
+export const unreadCount = (uid: string) => count(notifCol(uid).where("read_at", "==", null));
 
 export async function markAllRead(uid: string) {
-  const s = await col(C.notifications).where("user_id", "==", uid).where("read_at", "==", null).get();
+  const s = await notifCol(uid).where("read_at", "==", null).get();
   const now = nowIso();
   const batch = db().batch();
   s.docs.forEach((d) => batch.update(d.ref, { read_at: now }));
   await batch.commit();
 }
 export async function markRead(uid: string, id: string) {
-  const n = await getDoc<NotificationDoc>(C.notifications, id);
-  if (n && n.user_id === uid && !n.read_at) await ref(C.notifications, id).update({ read_at: nowIso() });
+  const r = notifCol(uid).doc(id);
+  const n = await r.get();
+  if (n.exists && !(n.data() as NotificationDoc).read_at) await r.update({ read_at: nowIso() });
 }
 
 // ---------- admin lists ----------
