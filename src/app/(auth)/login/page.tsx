@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AuthForm } from "../auth-form";
+import { InstallSheet } from "@/components/install-sheet";
 
 export const metadata = { title: "เข้าสู่ระบบ" };
 
@@ -13,6 +14,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <Link href="/forgot" className="text-soft underline">ลืมรหัสผ่าน</Link>
         <Link href={`/register${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-lime">สมัครสมาชิกฟรี</Link>
       </div>
+      <InstallSheet compact />
     </div>
   );
 }
