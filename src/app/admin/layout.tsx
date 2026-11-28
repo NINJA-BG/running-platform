@@ -14,6 +14,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin/users", label: "ผู้ใช้", current: path.startsWith("/admin/users") },
     { href: "/admin/results", label: "ผลการแข่งขัน", badge: s.results_pending, current: path.startsWith("/admin/results") },
     { href: "/admin/categories", label: "หมวดหมู่", current: path.startsWith("/admin/categories") },
+    { href: "/admin/notifications", label: "การแจ้งเตือน", current: path.startsWith("/admin/notifications") },
     { href: "/admin/audit", label: "Audit log", current: path.startsWith("/admin/audit") },
   ];
   return (

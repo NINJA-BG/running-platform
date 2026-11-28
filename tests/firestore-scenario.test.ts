@@ -221,6 +221,8 @@ describe("Firestore data layer scenario", () => {
     expect((await dbm.tick(t0)).ran).toBe(true);
     expect((await dbm.tick(t0 + 5e3)).ran).toBe(false);
     expect((await dbm.tick(t0 + 60e3)).ran).toBe(true);
+    // Only admins set reminder timing.
+    expect(await code(dbm.saveReminderConfig(runA, { advance_hours: 12 }))).toBe("FORBIDDEN");
     expect(await code(dbm.deleteAppointment(runB, appt.id))).toBe("FORBIDDEN");
     const sugg = await dbm.suggestPeople(owner.id);
     expect(Array.isArray(sugg)).toBe(true);

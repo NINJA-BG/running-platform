@@ -58,3 +58,21 @@ export async function deleteCategory(form: FormData) {
   revalidatePath("/admin/categories");
   redirect("/admin/categories");
 }
+
+export async function saveReminders(form: FormData) {
+  const backTo = "/admin/notifications";
+  const { actor } = await me(backTo);
+  try {
+    await db.saveReminderConfig(actor, {
+      advance_enabled: form.get("advance_enabled") === "on",
+      advance_hours: Number(form.get("advance_hours")),
+      before_enabled: form.get("before_enabled") === "on",
+      before_minutes: Number(form.get("before_minutes")),
+      start_enabled: form.get("start_enabled") === "on",
+    });
+  } catch (e) {
+    back(backTo, "error", friendlyError(e));
+  }
+  revalidatePath(backTo);
+  back(backTo, "ok", "บันทึกเวลาแจ้งเตือนแล้ว");
+}

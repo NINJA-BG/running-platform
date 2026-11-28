@@ -107,7 +107,7 @@ export async function adminUpdateUser(actor: Actor, target: string, patch: { rol
 export const notifCol = (uid: string) => ref(C.users, uid).collection(C.notifications);
 
 const PREF_OF: Partial<Record<NotifType, keyof Prefs>> = {
-  event_open: "event_open", due: "due", invite: "invite", appointment: "appointment", follow: "follow", goal: "goal", result: "result",
+  event_open: "event_open", due: "due", invite: "invite", follow: "follow", goal: "goal", result: "result",
 };
 
 export async function notify(uid: string, type: NotifType, title: string, body: string | null, link: string | null = null, data: Record<string, unknown> = {}) {
