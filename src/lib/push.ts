@@ -1,11 +1,11 @@
 import "server-only";
 import { messaging } from "@/lib/firebase/admin";
-import { config, hasServiceAccount } from "@/lib/config";
+import { hasServiceAccount } from "@/lib/config";
 
 export type PushPayload = { title: string; body?: string; url?: string; tag?: string; vibrate?: number[] };
 
 export function pushConfigured() {
-  return hasServiceAccount() && Boolean(config.vapidKey);
+  return hasServiceAccount();
 }
 
 export const VIBRATE: Record<string, number[]> = {

@@ -54,3 +54,32 @@ export const adminAuth = () => getAuth(adminApp());
 export const bucket = () => getStorage(adminApp()).bucket();
 export const messaging = () => getMessaging(adminApp());
 export const storageConfigured = () => Boolean(config.firebase.storageBucket) && hasServiceAccount();
+
+export type WebConfig = { apiKey: string; authDomain: string; projectId: string; storageBucket: string; messagingSenderId: string; appId: string };
+
+let webConfigCache: { at: number; value: WebConfig } | null = null;
+
+// The browser needs the web app config. If the API key is not in the environment, ask Firebase
+// for it with the service account (Firebase Management API), so nobody has to copy it by hand.
+export async function webConfig(): Promise<WebConfig> {
+  const f = config.firebase;
+  if (f.apiKey) return { ...f };
+  if (webConfigCache && Date.now() - webConfigCache.at < 3600e3) return webConfigCache.value;
+  const token = await adminApp().options.credential!.getAccessToken();
+  const res = await fetch(`https://firebase.googleapis.com/v1beta1/projects/-/webApps/${encodeURIComponent(f.appId)}/config`, {
+    headers: { Authorization: `Bearer ${token.access_token}` },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`WEB_CONFIG_${res.status}`);
+  const j = (await res.json()) as Partial<WebConfig>;
+  const value: WebConfig = {
+    apiKey: j.apiKey ?? "",
+    authDomain: f.authDomain || j.authDomain || `${f.projectId}.firebaseapp.com`,
+    projectId: f.projectId || j.projectId || "",
+    storageBucket: f.storageBucket || j.storageBucket || "",
+    messagingSenderId: f.messagingSenderId || j.messagingSenderId || "",
+    appId: f.appId,
+  };
+  webConfigCache = { at: Date.now(), value };
+  return value;
+}

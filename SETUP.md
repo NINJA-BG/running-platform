@@ -38,10 +38,10 @@ npx firebase-tools deploy --only storage           # ถ้าเปิด Stora
 
 | ค่า | หาได้จาก |
 | --- | --- |
-| `NEXT_PUBLIC_FIREBASE_*` 6 ค่า | Project settings › General › Your apps › **Add app › Web** แล้วคัดลอกจาก `firebaseConfig` |
-| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | Project settings › **Cloud Messaging** › Web Push certificates › **Generate key pair** |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID` (+ AUTH_DOMAIN, STORAGE_BUCKET, MESSAGING_SENDER_ID) | Project settings › General › Your apps › **Add app › Web** แล้วคัดลอกจาก `firebaseConfig` · `apiKey` ไม่ต้องใส่ เซิร์ฟเวอร์อ่านจาก Firebase เอง |
+| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | ไม่บังคับ ถ้าไม่ใส่ใช้กุญแจมาตรฐานของ Firebase |
 | `FIREBASE_SERVICE_ACCOUNT` | Project settings › **Service accounts** › Generate new private key → ได้ไฟล์ JSON แปลงเป็นบรรทัดเดียว: `base64 -w0 key.json` (macOS: `base64 -i key.json`) |
-| `CRON_SECRET` | ตั้งเอง ข้อความสุ่มยาว ๆ เช่น `openssl rand -hex 32` |
+| `CRON_SECRET` | ไม่บังคับ (GitHub Actions ยืนยันตัวด้วย OIDC token อยู่แล้ว) ใช้เมื่อเรียก cron จากบริการอื่น |
 | `NEXT_PUBLIC_SITE_URL` | URL เว็บจริง |
 | `NEXT_PUBLIC_MAPBOX_TOKEN` | (ไม่บังคับ) https://account.mapbox.com › Tokens สำหรับแผนที่และวาดเส้นทาง |
 
@@ -66,12 +66,12 @@ npx firebase-tools deploy --only storage           # ถ้าเปิด Stora
 
 `/api/cron` ต้องถูกเรียกทุก 5–10 นาที มี workflow ให้แล้วที่ `.github/workflows/cron.yml`
 
-1. GitHub repo › Settings › Secrets and variables › Actions › **New repository secret**
-   - `SITE_URL` = URL เว็บ (ไม่มี / ท้าย)
-   - `CRON_SECRET` = ค่าเดียวกับที่ใส่ใน Vercel
+1. GitHub repo › Settings › Secrets and variables › Actions › **New repository secret** › `SITE_URL` = URL เว็บ (ไม่มี / ท้าย)
 2. แท็บ Actions › scheduled-jobs › **Run workflow** เพื่อลองครั้งแรก ต้องได้ `{"ok":true,...}`
 
-(GitHub อาจหน่วงรอบเวลาได้หลายนาทีช่วงคนใช้เยอะ ใช้บริการอื่นแทนได้ เช่น cron-job.org โดยส่ง header `Authorization: Bearer <CRON_SECRET>`) แม้ cron ไม่ทำงาน สถานะงานก็ยังถูกต้องเพราะระบบคำนวณตามเวลาทุกครั้งที่เปิดหน้า เพียงแต่จะไม่มีแจ้งเตือนล่วงหน้า
+workflow ขอ token ยืนยันตัวจาก GitHub เองทุกครั้ง (OIDC) และเซิร์ฟเวอร์รับเฉพาะ token ของ repo นี้ จึงไม่ต้องตั้งรหัสลับ ถ้า fork ไปใช้ repo อื่น ให้ตั้ง `CRON_GITHUB_REPO=owner/repo` ใน Vercel
+
+(GitHub อาจหน่วงรอบเวลาได้หลายนาทีช่วงคนใช้เยอะ ถ้าจะใช้บริการอื่นแทน เช่น cron-job.org ให้ตั้ง `CRON_SECRET` ใน Vercel แล้วส่ง header `Authorization: Bearer <CRON_SECRET>`) แม้ cron ไม่ทำงาน สถานะงานก็ยังถูกต้องเพราะระบบคำนวณตามเวลาทุกครั้งที่เปิดหน้า เพียงแต่จะไม่มีแจ้งเตือนล่วงหน้า
 
 ## 7. แจ้งเตือนเด้งบนมือถือ
 

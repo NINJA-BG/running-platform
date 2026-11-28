@@ -1,11 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   GoogleAuthProvider, createUserWithEmailAndPassword, inMemoryPersistence, sendEmailVerification,
   sendPasswordResetEmail, setPersistence, signInWithEmailAndPassword, signInWithPopup, updateProfile, type User,
 } from "firebase/auth";
-import { clientAuth } from "@/lib/firebase/client";
+import { clientAuth, firebaseApp } from "@/lib/firebase/client";
 import { Alert, Field, inputDark } from "@/components/ui";
 
 type Mode = "login" | "register" | "forgot";
@@ -40,6 +40,11 @@ export function AuthForm({ mode, next }: { mode: Mode; next?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
+  // Load the Firebase config early so the Google pop-up opens straight from the click (Safari blocks it otherwise).
+  useEffect(() => {
+    firebaseApp().catch(() => {});
+  }, []);
+
   async function go(fn: () => Promise<void>) {
     setBusy(true); setError(null); setOk(null);
     try {
@@ -57,8 +62,8 @@ export function AuthForm({ mode, next }: { mode: Mode; next?: string }) {
     const f = new FormData(ev.currentTarget);
     const email = String(f.get("email") ?? "").trim();
     const password = String(f.get("password") ?? "");
-    const auth = clientAuth();
     await go(async () => {
+      const auth = await clientAuth();
       await setPersistence(auth, inMemoryPersistence);
       if (mode === "forgot") {
         await sendPasswordResetEmail(auth, email);
@@ -83,8 +88,8 @@ export function AuthForm({ mode, next }: { mode: Mode; next?: string }) {
   }
 
   async function google() {
-    const auth = clientAuth();
     await go(async () => {
+      const auth = await clientAuth();
       await setPersistence(auth, inMemoryPersistence);
       const cred = await signInWithPopup(auth, new GoogleAuthProvider());
       await startSession(cred.user);

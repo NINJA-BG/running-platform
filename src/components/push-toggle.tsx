@@ -7,7 +7,7 @@ import { config } from "@/lib/config";
 const TOKEN_KEY = "fcm-token";
 
 async function fcmToken(reg: ServiceWorkerRegistration) {
-  return getToken(getMessaging(firebaseApp()), { vapidKey: config.vapidKey, serviceWorkerRegistration: reg });
+  return getToken(getMessaging(await firebaseApp()), { vapidKey: config.vapidKey || undefined, serviceWorkerRegistration: reg });
 }
 
 async function sendToken(method: "POST" | "DELETE", token: string) {
@@ -29,7 +29,7 @@ export function PushToggle() {
         setStatus(ios && !standalone ? "ios-install" : "unsupported");
         return;
       }
-      if (!config.vapidKey || !config.firebase.messagingSenderId) { setStatus("no-config"); return; }
+      if (!config.firebase.projectId || !config.firebase.appId) { setStatus("no-config"); return; }
       if (!(await isSupported())) { setStatus(ios && !standalone ? "ios-install" : "unsupported"); return; }
       if (Notification.permission === "denied") { setStatus("denied"); return; }
       const reg = await navigator.serviceWorker.ready;
@@ -67,7 +67,7 @@ export function PushToggle() {
     try {
       const saved = localStorage.getItem(TOKEN_KEY);
       if (saved) await sendToken("DELETE", saved).catch(() => {});
-      await deleteToken(getMessaging(firebaseApp())).catch(() => {});
+      await deleteToken(getMessaging(await firebaseApp())).catch(() => {});
       localStorage.removeItem(TOKEN_KEY);
     } catch {}
     setStatus("off");

@@ -9,7 +9,7 @@ export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.set("x-pathname", path);
 
-  const configured = Boolean(process.env.NEXT_PUBLIC_FIREBASE_API_KEY && process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID);
+  const configured = Boolean(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID && process.env.NEXT_PUBLIC_FIREBASE_APP_ID);
   if (!configured) {
     if (isProtected) return NextResponse.redirect(new URL("/setup", request.url));
     return NextResponse.next({ request: { headers } });
