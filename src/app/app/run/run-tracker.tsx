@@ -61,6 +61,8 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
   const [runType, setRunType] = useState<string | null>(null);
   const [view, setView] = useState<"map" | "stats">("map");
   const [sheet, setSheet] = useState<null | "sport" | "type" | "target">(null);
+  // Step 1: choose sport + workout type (+ what it counts for). Step 2: map and the Start button.
+  const [step, setStep] = useState<"choose" | "ready">("choose");
   const [hr, setHr] = useState<number | null>(null);
   const [hrName, setHrName] = useState<string | null>(null);
   const [canHr, setCanHr] = useState(false);
@@ -269,7 +271,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
   async function start() {
     setError(null);
     // Pick the workout type first (like Strava), then press Start.
-    if (!runType && typesFor(sport).length) { setSheet("type"); return; }
+    if (!runType && typesFor(sport).length) { setStep("choose"); return; }
     if (!("geolocation" in navigator)) { setError("อุปกรณ์นี้ไม่รองรับ GPS ผ่านเว็บ"); return; }
     setPhase("starting");
     // Live card on the lock screen (Android): ask once, from this tap. Never touches audio.
@@ -425,7 +427,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
         {/* top bar */}
         <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-gradient-to-b from-ink/90 to-transparent px-3 pb-8 pt-[max(12px,env(safe-area-inset-top))]">
           {idle ? (
-            <Link href="/app" aria-label="ปิด" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-ink/80 text-xl">×</Link>
+            <button type="button" onClick={() => setStep("choose")} aria-label="กลับไปเลือกกิจกรรม" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-ink/80 text-2xl">‹</button>
           ) : <span className="size-11 shrink-0" />}
           <button type="button" disabled={!idle} onClick={() => setSheet("target")} className="min-w-0 flex-1 text-center">
             <span className="block truncate text-[15px] font-semibold">{title}</span>
@@ -456,8 +458,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
         {idle ? (
           <>
             <div className="flex flex-wrap justify-center gap-2">
-              <button type="button" onClick={() => setSheet("sport")} className={chip}><SportIcon sport={sport} />{sportLabel(sport)} ▾</button>
-              <button type="button" onClick={() => setSheet("type")} className={`${chip} ${typeText ? "" : "border-lime text-lime"}`}>{typeText ?? "เลือกประเภทการ" + sportLabel(sport)} ▾</button>
+              <button type="button" onClick={() => setStep("choose")} className={chip}><SportIcon sport={sport} />{sportLabel(sport)}{typeText ? ` · ${typeText}` : ""} <span className="text-muted">เปลี่ยน</span></button>
             </div>
             <div className="flex flex-wrap justify-center gap-2">
               {canHr && (
@@ -520,6 +521,63 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
           </>
         )}
       </section>
+
+      {/* step 1: choose what you're doing */}
+      {idle && step === "choose" && (
+        <div className="fixed inset-0 z-20 flex flex-col bg-ink text-paper">
+          <header className="flex items-center gap-2 px-3 pb-2 pt-[max(12px,env(safe-area-inset-top))]">
+            <Link href="/app" aria-label="ปิด" className="flex size-11 items-center justify-center rounded-full bg-card text-xl">×</Link>
+            <h1 className="flex-1 text-center font-display text-lg font-semibold">เลือกกิจกรรม</h1>
+            <span className="size-11" />
+          </header>
+          <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-5 pb-36">
+            <section aria-labelledby="ch-sport">
+              <h2 id="ch-sport" className="mb-2 text-sm font-semibold text-soft">กีฬา</h2>
+              <div className="grid grid-cols-2 gap-2.5">
+                {SPORTS.map((x) => (
+                  <button key={x.id} type="button" aria-pressed={sport === x.id} onClick={() => chooseSport(x.id)}
+                    className={`flex min-h-20 flex-col items-start justify-between rounded-2xl border-[1.5px] p-3.5 text-left ${sport === x.id ? "border-lime bg-lime text-ink" : "border-line bg-card"}`}>
+                    <SportIcon sport={x.id} />
+                    <span><span className="block font-display text-lg font-semibold leading-tight">{x.label}</span><span className="text-xs opacity-70">{x.en}</span></span>
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section aria-labelledby="ch-type">
+              <h2 id="ch-type" className="mb-2 text-sm font-semibold text-soft">ประเภทการ{sportLabel(sport)}</h2>
+              <div className="flex flex-col gap-2">
+                {types.map((t) => (
+                  <button key={t.id} type="button" aria-pressed={runType === t.id} onClick={() => chooseType(t.id)}
+                    className={`flex min-h-14 items-center gap-3 rounded-2xl border-[1.5px] px-4 py-2.5 text-left ${runType === t.id ? "border-lime bg-lime-soft" : "border-line bg-card"}`}>
+                    <span className="flex-1"><span className={`block font-semibold ${runType === t.id ? "text-lime" : ""}`}>{t.label}</span><span className="text-xs text-muted">{t.hint}</span></span>
+                    <span aria-hidden="true" className={`flex size-6 items-center justify-center rounded-full border-2 ${runType === t.id ? "border-lime bg-lime text-ink" : "border-line-2"}`}>{runType === t.id ? "✓" : ""}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+            {choices.length > 1 && (
+              <section aria-labelledby="ch-target">
+                <h2 id="ch-target" className="mb-2 text-sm font-semibold text-soft">บันทึกให้</h2>
+                <div className="flex flex-col gap-2">
+                  {choices.map((c) => (
+                    <Link key={c.href} href={c.href} replace
+                      className={`flex min-h-14 flex-col justify-center rounded-2xl border-[1.5px] px-4 py-2 ${c.href === ctx.href ? "border-lime bg-lime-soft" : "border-line bg-card"}`}>
+                      <span className={`font-semibold ${c.href === ctx.href ? "text-lime" : ""}`}>{c.kind === "free" ? `${sportLabel(sport)}ส่วนตัว` : c.title}</span><span className="text-xs text-muted">{c.sub}</span>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+            {notice && <p role="status" className="rounded-xl bg-[#2a1e0b] px-3 py-2.5 text-[13px] text-[#ffd3a3]">{notice}</p>}
+          </div>
+          <div className="fixed inset-x-0 bottom-0 border-t border-line bg-ink-2 px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
+            <button type="button" disabled={!runType && types.length > 0} onClick={() => setStep("ready")}
+              className="flex min-h-14 w-full items-center justify-center rounded-full bg-lime font-display text-lg font-semibold text-ink disabled:bg-line disabled:text-muted">
+              {!runType && types.length > 0 ? `เลือกประเภทการ${sportLabel(sport)}ก่อน` : `ถัดไป · ${sportLabel(sport)}${typeText ? ` ${typeText}` : ""}`}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* pickers */}
       {sheet && (
