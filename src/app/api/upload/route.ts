@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     const f = file as File;
     if (kind === "avatar") {
       const old = (await getProfile(actor.id))?.avatar_url;
-      const { url } = await saveImage(`avatars/${actor.id}`, f);
+      const { url } = await saveImage(`avatars/${actor.id}`, f, actor.id);
       await updateProfile(actor.id, { avatar_url: url });
       await deleteFile(pathFromUrl(old));
       revalidatePath("/app/me");
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
     if (kind === "banner") {
       const e = await getEvent(target);
       if (!e || !(await isEventStaff(actor, e))) fail("FORBIDDEN");
-      const { url } = await saveImage(`event-banners/${target}`, f);
+      const { url } = await saveImage(`event-banners/${target}`, f, actor.id);
       await setBanner(actor, target, url);
       await deleteFile(pathFromUrl(e!.banner_url));
       return { url };
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     if (kind === "run-photo") {
       const s = await getSession(target);
       if (!s || s.user_id !== actor.id) fail("FORBIDDEN");
-      const { path, url } = await saveImage(`run-photos/${actor.id}/${target}`, f);
+      const { path, url } = await saveImage(`run-photos/${actor.id}/${target}`, f, actor.id);
       try {
         const id = await addPhoto(actor, target, path, url);
         return { id, path, url };

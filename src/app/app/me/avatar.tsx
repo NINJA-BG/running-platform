@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { uploadImage } from "@/lib/upload-client";
+import { squareImage, uploadImage } from "@/lib/upload-client";
 import { Avatar } from "@/components/ui";
 import { friendlyError } from "@/lib/errors";
 
@@ -16,13 +16,7 @@ export function AvatarPicker({ url, name }: { url: string | null; name: string }
     setBusy(true);
     setError(null);
     try {
-      const bmp = await createImageBitmap(file);
-      const size = Math.min(bmp.width, bmp.height);
-      const c = document.createElement("canvas");
-      c.width = c.height = 512;
-      c.getContext("2d")!.drawImage(bmp, (bmp.width - size) / 2, (bmp.height - size) / 2, size, size, 0, 0, 512, 512);
-      const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), "image/jpeg", 0.88));
-      const up = await uploadImage("avatar", new File([blob], "avatar.jpg", { type: "image/jpeg" }), "", 512);
+      const up = await uploadImage("avatar", await squareImage(file, 512), "", 512);
       const publicUrl = up.url;
       setCurrent(publicUrl);
       router.refresh();

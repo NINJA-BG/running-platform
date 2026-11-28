@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { configChecklist, isFirebaseConfigured } from "@/lib/config";
-import { db, adminAuth, bucket, storageConfigured } from "@/lib/firebase/admin";
+import { db, adminAuth, bucket, hasCloudStorage } from "@/lib/firebase/admin";
 import { connection } from "next/server";
 
 export const metadata = { title: "ตั้งค่าระบบ" };
@@ -24,15 +24,15 @@ async function checks(): Promise<Check[]> {
   } catch (e) {
     out.push({ name: "Authentication", ok: false, detail: `ใช้งานไม่ได้: ${(e as Error).message}` });
   }
-  if (storageConfigured()) {
+  if (hasCloudStorage()) {
     try {
       const [exists] = await bucket().exists();
-      out.push({ name: "Storage", ok: exists, detail: exists ? "พบ Storage bucket" : "ไม่พบ bucket: เปิด Storage ใน Firebase console (ต้องใช้แพ็กเกจ Blaze)" });
+      out.push({ name: "Storage", ok: exists, detail: exists ? "เก็บรูปใน Cloud Storage" : "ไม่พบ bucket: เปิด Storage ใน Firebase console (ต้องใช้แพ็กเกจ Blaze)" });
     } catch (e) {
       out.push({ name: "Storage", ok: false, detail: `ใช้งานไม่ได้: ${(e as Error).message}` });
     }
   } else {
-    out.push({ name: "Storage", ok: false, detail: "ยังไม่ได้ตั้ง storage bucket · อัปโหลดรูปจะใช้ไม่ได้ ส่วนอื่นใช้ได้ปกติ" });
+    out.push({ name: "รูปภาพ", ok: out[0]?.ok ?? false, detail: "เก็บรูปใน Firestore (ไม่ต้องใช้แพ็กเกจ Blaze) รูปละไม่เกิน 900 KB ระบบย่อให้อัตโนมัติ" });
   }
   return out;
 }

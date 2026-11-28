@@ -54,6 +54,8 @@ export const adminAuth = () => getAuth(adminApp());
 export const bucket = () => getStorage(adminApp()).bucket();
 export const messaging = () => getMessaging(adminApp());
 export const storageConfigured = () => Boolean(config.firebase.storageBucket) && hasServiceAccount();
+// Cloud Storage only when explicitly turned on (needs the Blaze plan); otherwise images live in Firestore.
+export const hasCloudStorage = () => process.env.IMAGE_STORE === "storage" && storageConfigured();
 
 export type WebConfig = { apiKey: string; authDomain: string; projectId: string; storageBucket: string; messagingSenderId: string; appId: string };
 

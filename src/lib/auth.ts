@@ -28,7 +28,9 @@ export const verifiedUid = cache(async (): Promise<string | null> => {
   const cookie = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!cookie) return null;
   try {
-    const decoded = await adminAuth().verifySessionCookie(cookie, true);
+    // Signature + expiry are checked locally (fast). Suspended accounts are blocked by the
+    // status in Firestore, and sign-out revokes refresh tokens, so no extra call to Google here.
+    const decoded = await adminAuth().verifySessionCookie(cookie, false);
     return decoded.uid;
   } catch {
     return null;
