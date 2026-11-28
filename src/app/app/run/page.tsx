@@ -51,5 +51,5 @@ export default async function RunPage({ searchParams }: { searchParams: Promise<
     else notice = "คุณยังไม่ได้อยู่ในกลุ่มนี้";
   }
 
-  return <RunTracker ctx={ctx} alerts={alerts} choices={choices} planned={planned} checkpoints={checkpoints} notice={notice} />;
+  return <RunTracker ctx={ctx} alerts={alerts} choices={choices} planned={planned} checkpoints={checkpoints} notice={notice} locked={ctx.kind === "registration" && !choices.some((c) => c.href === ctx.href)} />;
 }

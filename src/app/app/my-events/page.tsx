@@ -8,6 +8,7 @@ import { km, thDate } from "@/lib/format";
 import { EVENT_STATUS_TH, RESULT_STATUS_TH } from "@/components/status";
 import { cancelRegistration } from "@/app/actions/registration";
 import { ConfirmButton } from "@/components/confirm-button";
+import { RunEventButton } from "@/components/run-event-button";
 
 export const metadata = { title: "งานที่สมัคร" };
 
@@ -29,7 +30,6 @@ export default async function MyEvents({ searchParams }: { searchParams: Promise
           const res = r.race_results;
           const cancelled = r.status === "cancelled";
           const canCancel = !cancelled && now <= Date.parse(r.events.reg_end_at) && !res;
-          const canRun = !cancelled && ["published", "registration_closed", "ongoing"].includes(r.events.status) && now >= Date.parse(r.events.start_at) && now <= Date.parse(r.events.end_at);
           return (
             <article key={r.id} className={`flex flex-col gap-2 rounded-2xl border bg-card p-4 ${cancelled ? "border-line opacity-60" : "border-line"}`}>
               <div className="flex items-start justify-between gap-2">
@@ -44,7 +44,7 @@ export default async function MyEvents({ searchParams }: { searchParams: Promise
                 {res && <Badge tone={res.status === "verified" ? "ok" : res.status === "rejected" ? "bad" : "warn"}>{RESULT_STATUS_TH[res.status]}{r.events.competition_type === "distance" ? ` · ${km(res.distance_m, 1)}/${km(r.event_distances.distance_m, 1)} กม.` : res.completed ? " · ครบระยะ" : ""}</Badge>}
               </div>
               <div className="flex flex-wrap gap-2">
-                {canRun && <Link href={`/app/run?registration=${r.id}`} className="rounded-full bg-lime px-4 py-2 text-sm font-semibold text-ink">เริ่มวิ่งให้งานนี้</Link>}
+                {!cancelled && <RunEventButton registrationId={r.id} event={r.events} done={Boolean(res?.completed)} />}
                 {res?.status === "verified" && res.completed && <Link href={`/app/certificate/${res.id}`} className="rounded-full border border-lime px-4 py-2 text-sm text-lime">ใบประกาศ</Link>}
                 <Link href={`/events/${r.events.id}/leaderboard`} className="rounded-full border border-line-2 px-4 py-2 text-sm">อันดับ</Link>
                 {canCancel && (

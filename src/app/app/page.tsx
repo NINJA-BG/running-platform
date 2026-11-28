@@ -1,4 +1,5 @@
 import { kickScheduler } from "@/lib/scheduler";
+import { RunEventButton } from "@/components/run-event-button";
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
@@ -108,9 +109,7 @@ export default async function RunnerHome() {
                   <span className="text-[13px] text-muted">{km(done, 1)} / {km(r.event_distances.distance_m, 1)} กม.</span>
                 </div>
               )}
-              {canRunNow(r.events) && !res?.completed && (
-                <Link href={`/app/run?registration=${r.id}`} className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-lime text-sm font-semibold text-ink">▶ วิ่งงานนี้</Link>
-              )}
+              <RunEventButton registrationId={r.id} event={r.events} done={Boolean(res?.completed)} full />
             </div>
           );
         })}
@@ -132,8 +131,3 @@ export default async function RunnerHome() {
   );
 }
 
-function canRunNow(e: { start_at: string; end_at: string; event_type: string; status: string }) {
-  const now = Date.now();
-  const early = e.event_type === "onsite" ? 2 * 3600e3 : 0;
-  return ["published", "registration_closed", "ongoing"].includes(e.status) && now >= Date.parse(e.start_at) - early && now <= Date.parse(e.end_at);
-}

@@ -22,6 +22,7 @@ type Props = {
   planned: [number, number][];
   checkpoints: { lat: number; lng: number; name: string }[];
   notice: string | null;
+  locked?: boolean; // registration outside its running window: Start stays off
 };
 type Phase = "idle" | "starting" | "running" | "paused" | "finishing" | "done";
 
@@ -40,7 +41,7 @@ async function api<T>(path: string, body: unknown): Promise<{ data?: T; error?: 
   }
 }
 
-export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice }: Props) {
+export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice, locked }: Props) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -466,7 +467,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
 
             {ctx.targetM ? <p className="text-center text-xs text-muted">{ctx.accumulate ? `สะสมแล้ว ${(ctx.priorM / 1000).toFixed(1)} / ` : "เป้าหมาย "}{(ctx.targetM / 1000).toFixed(1)} กม. · {ctx.subtitle}</p> : null}
             <div className="flex items-center justify-center">
-              <button type="button" onClick={start} disabled={phase === "starting"} aria-label={`เริ่ม${sportLabel(sport)}`}
+              <button type="button" onClick={start} disabled={phase === "starting" || locked} aria-label={`เริ่ม${sportLabel(sport)}`}
                 className="flex size-[88px] items-center justify-center rounded-full bg-lime font-display text-xl font-bold text-ink shadow-[0_0_0_8px_rgba(198,244,50,0.15)] disabled:opacity-60">
                 {phase === "starting" ? "…" : "เริ่ม"}
               </button>

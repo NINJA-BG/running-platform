@@ -11,6 +11,7 @@ import { thDate } from "@/lib/format";
 import { COMP_TYPE_TH, EVENT_STATUS_TH, EVENT_STATUS_TONE, EVENT_TYPE_TH } from "@/components/status";
 import { RegisterForm } from "./register-form";
 import { ShareQr } from "@/components/share-qr";
+import { RunEventButton } from "@/components/run-event-button";
 import { absoluteUrl, qrSvg } from "@/lib/qr";
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
@@ -35,7 +36,6 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const reg = myReg && myReg.status === "registered" ? { id: myReg.id, reg_no: myReg.reg_no, event_distances: { label: distances.find((d) => d.distance_id === myReg.distance_id)?.label ?? "" } } : null;
   const shareUrl = await absoluteUrl(`/events/${id}`);
   const shareSvg = await qrSvg(shareUrl);
-  const canRun = reg && ["published", "registration_closed", "ongoing"].includes(e.status) && now <= Date.parse(e.end_at);
 
   return (
     <div className="theme-runner min-h-app">
@@ -85,13 +85,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
                 <p className="text-sm text-soft">สมัครแล้ว · {reg.event_distances?.label}</p>
                 <p className="font-display text-3xl font-semibold text-lime">{reg.reg_no}</p>
               </div>
-              {canRun ? (
-                now >= Date.parse(e.start_at) - (e.event_type === "onsite" ? 2 * 3600e3 : 0) ? (
-                  <LinkButton href={`/app/run?registration=${reg.id}`} className="min-h-14 font-display text-lg">เริ่มวิ่งให้งานนี้</LinkButton>
-                ) : (
-                  <Alert tone="info">เริ่มบันทึกการวิ่งได้ตั้งแต่ {thDate(e.start_at, true)}</Alert>
-                )
-              ) : null}
+              <RunEventButton registrationId={reg.id} event={e} full />
               <LinkButton href="/app/my-events" tone="outline-dark">ดูงานที่สมัคร</LinkButton>
             </>
           ) : !regOpen ? (
