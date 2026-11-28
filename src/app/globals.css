@@ -76,3 +76,9 @@ body {
 @utility min-h-app {
   min-height: calc(100dvh - env(safe-area-inset-top));
 }
+
+/* Map credit: a small, dim (i) in the corner; tap to read it. */
+.maplibregl-ctrl-attrib.maplibregl-compact { opacity: .55; background: rgba(11, 13, 12, .6) !important; color: #c9d1cc; }
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { min-height: 22px; }
+.maplibregl-ctrl-attrib.maplibregl-compact-show { opacity: 1; }
+.maplibregl-ctrl-attrib a { color: inherit !important; }

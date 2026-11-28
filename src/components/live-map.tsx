@@ -72,6 +72,8 @@ export function LiveMap({ planned = [], checkpoints = [], track = [], here = nul
           m.addLayer({ id: "cps-label", type: "symbol", source: "cps", layout: { "text-field": ["get", "name"], "text-size": 12, "text-offset": [0, 1.3], "text-font": ["Noto Sans Regular"] }, paint: { "text-color": "#e5ebe7", "text-halo-color": "#0b0d0c", "text-halo-width": 1.5 } });
           m.addLayer({ id: "here-acc", type: "circle", source: "here", paint: { "circle-radius": ["get", "r"], "circle-color": "#2f80ff", "circle-opacity": 0.15 } });
           m.addLayer({ id: "here", type: "circle", source: "here", paint: { "circle-radius": 8, "circle-color": "#2f80ff", "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 } });
+          // Keep the map credit as a small (i) button instead of a full bar over the map.
+          el.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
           setReady(true);
         });
       } catch {

@@ -268,6 +268,8 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
 
   async function start() {
     setError(null);
+    // Pick the workout type first (like Strava), then press Start.
+    if (!runType && typesFor(sport).length) { setSheet("type"); return; }
     if (!("geolocation" in navigator)) { setError("อุปกรณ์นี้ไม่รองรับ GPS ผ่านเว็บ"); return; }
     setPhase("starting");
     // Live card on the lock screen (Android): ask once, from this tap. Never touches audio.
@@ -455,7 +457,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
           <>
             <div className="flex flex-wrap justify-center gap-2">
               <button type="button" onClick={() => setSheet("sport")} className={chip}><SportIcon sport={sport} />{sportLabel(sport)} ▾</button>
-              <button type="button" onClick={() => setSheet("type")} className={chip}>{typeText ?? "ประเภทการ" + sportLabel(sport)} ▾</button>
+              <button type="button" onClick={() => setSheet("type")} className={`${chip} ${typeText ? "" : "border-lime text-lime"}`}>{typeText ?? "เลือกประเภทการ" + sportLabel(sport)} ▾</button>
             </div>
             <div className="flex flex-wrap justify-center gap-2">
               {canHr && (
@@ -525,7 +527,8 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
           <div role="dialog" aria-modal="true" aria-label={sheet === "sport" ? "เลือกกีฬา" : sheet === "type" ? "เลือกประเภท" : "บันทึกให้"} onClick={(e) => e.stopPropagation()}
             className="flex max-h-[80dvh] w-full flex-col gap-2 overflow-y-auto rounded-t-[28px] bg-ink-2 px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-3">
             <div className="mx-auto mb-1 h-1.5 w-10 rounded-full bg-line-2" aria-hidden="true" />
-            <h2 className="px-1 text-base font-semibold">{sheet === "sport" ? "เลือกกีฬา" : sheet === "type" ? `ประเภทการ${sportLabel(sport)}` : "บันทึกให้"}</h2>
+            <h2 className="px-1 text-base font-semibold">{sheet === "sport" ? "เลือกกีฬา" : sheet === "type" ? `เลือกประเภทการ${sportLabel(sport)}` : "บันทึกให้"}</h2>
+            {sheet === "type" && !runType && <p className="-mt-1 px-1 text-xs text-muted">เลือกก่อนเริ่ม ระบบจะบันทึกไว้ในประวัติและใช้วิเคราะห์การวิ่ง</p>}
             {sheet === "sport" && SPORTS.map((s) => (
               <button key={s.id} type="button" onClick={() => { chooseSport(s.id); setSheet(null); }}
                 className={`flex min-h-14 items-center gap-3 rounded-2xl px-4 text-left ${sport === s.id ? "bg-lime text-ink" : "bg-card"}`}>
@@ -534,7 +537,6 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
             ))}
             {sheet === "type" && (
               <>
-                <button type="button" onClick={() => { chooseType(null); setSheet(null); }} className={`flex min-h-12 items-center rounded-2xl px-4 text-left ${!runType ? "bg-lime text-ink" : "bg-card"}`}><span className="font-semibold">ไม่ระบุ</span></button>
                 {types.map((t) => (
                   <button key={t.id} type="button" onClick={() => { chooseType(t.id); setSheet(null); }}
                     className={`flex min-h-14 flex-col justify-center rounded-2xl px-4 text-left ${runType === t.id ? "bg-lime text-ink" : "bg-card"}`}>
