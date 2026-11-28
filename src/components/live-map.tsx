@@ -130,7 +130,7 @@ export function LiveMap({ planned = [], checkpoints = [], track = [], here = nul
 
   return (
     <div className={className ?? "relative h-64"}>
-      <div ref={el} className="absolute inset-0" aria-label="แผนที่การวิ่ง" role="region" />
+      <div ref={el} className="h-full w-full" aria-label="แผนที่การวิ่ง" role="region" />
       {userMoved && here && (
         <button
           type="button"
