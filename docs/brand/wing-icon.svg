@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E2FF5C"/>
+      <stop offset="0.38" stop-color="#C6F432"/>
+      <stop offset="0.78" stop-color="#6E8F12"/>
+      <stop offset="1" stop-color="#26330A"/>
+    </linearGradient>
+    <radialGradient id="h" cx="0.22" cy="0.18" r="0.75">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="n" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="t"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.10 0"/>
+    </filter>
+    <clipPath id="c"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect width="512" height="512" fill="url(#g)"/>
+    <path d="M-40 360 C 120 250, 260 470, 560 300 L560 560 L-40 560Z" fill="#0b0d0c" opacity="0.10"/>
+    <rect width="512" height="512" fill="url(#h)"/>
+    <rect width="512" height="512" filter="url(#n)"/>
+    <g transform="translate(256 256) scale(1.0) translate(-256 -256)" fill="#0B0D0C"><g transform="translate(30 8) skewX(-11) translate(6 0)">
+    <path d="M92 140H152L190 278L224 172H272L306 278L344 140H404L340 362H284L248 248L212 362H156Z"/>
+    <rect x="372" y="310" width="52" height="52"/>
+  </g></g>
+  </g>
+</svg>

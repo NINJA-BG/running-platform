@@ -9,7 +9,7 @@ self.addEventListener("push", (event) => {
   try {
     raw = event.data ? event.data.json() : {};
   } catch {
-    raw = { title: "Running Platform", body: event.data ? event.data.text() : "" };
+    raw = { title: "Wing", body: event.data ? event.data.text() : "" };
   }
   const d = raw.data && typeof raw.data === "object" ? raw.data : raw.notification && typeof raw.notification === "object" ? raw.notification : raw;
   let vibrate = d.vibrate;
@@ -27,7 +27,7 @@ self.addEventListener("push", (event) => {
     vibrate: Array.isArray(vibrate) ? vibrate : [200, 100, 200],
     silent: Array.isArray(vibrate) && vibrate.length === 0 ? false : undefined,
   };
-  event.waitUntil(self.registration.showNotification(d.title || "Running Platform", options));
+  event.waitUntil(self.registration.showNotification(d.title || "Wing", options));
 });
 
 self.addEventListener("notificationclick", (event) => {

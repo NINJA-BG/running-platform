@@ -3,11 +3,11 @@ import "./globals.css";
 import { SwRegister } from "@/components/sw-register";
 
 export const metadata: Metadata = {
-  title: { default: "Running Platform", template: "%s · Running Platform" },
+  title: { default: "Wing", template: "%s · Wing" },
   description: "One Platform. Every Run. Every Runner. แพลตฟอร์มจัดงานวิ่ง สมัครฟรี บันทึก GPS และจัดอันดับ",
-  applicationName: "Running Platform",
-  appleWebApp: { capable: true, title: "Running", statusBarStyle: "black-translucent" },
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+  applicationName: "Wing",
+  appleWebApp: { capable: true, title: "Wing", statusBarStyle: "black-translucent" },
+  icons: { icon: [{ url: "/icons/favicon-32.png", sizes: "32x32" }, { url: "/icons/icon-192.png", sizes: "192x192" }], apple: "/icons/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {

@@ -1,11 +1,12 @@
 import Link from "next/link";
+import { WingLogo } from "@/components/logo";
 import { getCurrentUser } from "@/lib/auth";
 
 export async function PublicHeader() {
   const user = await getCurrentUser();
   return (
     <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-      <Link href="/" className="font-display text-lg font-extrabold italic text-lime">Running Platform</Link>
+      <Link href="/" aria-label="Wing หน้าแรก"><WingLogo size={20} /></Link>
       <nav className="flex items-center gap-4 text-sm">
         <Link href="/events" className="text-soft hover:text-paper">กิจกรรม</Link>
         {user ? (

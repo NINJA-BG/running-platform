@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Running Platform",
-    short_name: "Running",
+    name: "Wing — วิ่ง จัดงานวิ่ง",
+    short_name: "Wing",
     description: "จัดงานวิ่ง สมัครฟรี บันทึก GPS และจัดอันดับ",
     id: "/app",
     start_url: "/app",
