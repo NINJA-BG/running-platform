@@ -8,7 +8,6 @@ import { monthDistance } from "./runs";
 import { ACTIVE_STATUSES, type Appointment, type EventDoc, type Follow, type GroupMember, type GroupRun, type Invite, type NotificationDoc, type Organizer, type Profile, type RaceResult, type Registration, type RunSession, type UserDoc } from "./types";
 
 const fmt = (iso: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", ...opts }).format(new Date(iso));
-const hm = (iso: string) => fmt(iso, { hour: "2-digit", minute: "2-digit", hour12: false });
 const dmhm = (iso: string) => fmt(iso, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 
 // ---------- follows ----------
@@ -217,55 +216,6 @@ export async function calendarFeed(uid: string) {
   const appts = (await myAppointments(uid, from, to)).filter((a) => a.owner_id === uid || a.my_invite?.status !== "declined");
   const groups = (await myGroups(uid)).filter((g) => g.start_at >= from);
   return { appts, groups };
-}
-
-// ---------- reminders (cron) ----------
-export async function sendReminders(now = Date.now()) {
-  let n = 0;
-  const iso = (ms: number) => new Date(ms).toISOString();
-  const in24a = iso(now + 23 * 3600e3), in24b = iso(now + 24 * 3600e3), nowS = iso(now), in30 = iso(now + 30 * 60e3);
-
-  const appts = await list<Appointment>(col(C.appointments).where("start_at", ">=", nowS).where("start_at", "<=", in24b));
-  for (const a of appts) {
-    const inv = await list<Invite>(col(C.invites).where("appointment_id", "==", a.id));
-    const people = [a.owner_id, ...inv.filter((i) => i.status !== "declined").map((i) => i.user_id)];
-    if (!a.reminded_30m && a.start_at <= in30) {
-      for (const u of people) { await notify(u, "appointment", "อีกไม่ถึง 30 นาทีถึงเวลานัดวิ่ง", a.title + (a.location ? ` · ${a.location}` : ""), "/app/calendar"); n++; }
-      await ref(C.appointments, a.id).update({ reminded_30m: true, reminded_24h: true });
-    } else if (!a.reminded_24h && a.start_at >= in24a) {
-      for (const u of people) { await notify(u, "appointment", "พรุ่งนี้มีนัดวิ่ง", `${a.title} · ${hm(a.start_at)}${a.location ? ` · ${a.location}` : ""}`, "/app/calendar"); n++; }
-      await ref(C.appointments, a.id).update({ reminded_24h: true });
-    }
-  }
-
-  const groups = await list<GroupRun>(col(C.groups).where("start_at", ">=", nowS).where("start_at", "<=", in24b));
-  for (const g of groups) {
-    const ms = await list<GroupMember>(col(C.groupMembers).where("group_id", "==", g.id));
-    if (!g.reminded_30m && g.start_at <= in30) {
-      for (const m of ms) { await notify(m.user_id, "appointment", "อีกไม่ถึง 30 นาทีถึงเวลาวิ่งกลุ่ม", g.name + (g.meeting_point ? ` · ${g.meeting_point}` : ""), `/app/groups/${g.id}`); n++; }
-      await ref(C.groups, g.id).update({ reminded_30m: true, reminded_24h: true });
-    } else if (!g.reminded_24h && g.start_at >= in24a) {
-      for (const m of ms) { await notify(m.user_id, "appointment", "พรุ่งนี้วิ่งกลุ่ม", `${g.name} · ${hm(g.start_at)}${g.meeting_point ? ` · ${g.meeting_point}` : ""}`, `/app/groups/${g.id}`); n++; }
-      await ref(C.groups, g.id).update({ reminded_24h: true });
-    }
-  }
-
-  // Events closing within 24 hours where the runner has not finished.
-  const events = (await list<EventDoc>(col(C.events).where("status", "in", ACTIVE_STATUSES))).filter((e) => e.end_at >= nowS && e.end_at <= in24b);
-  for (const e of events) {
-    const regs = (await list<Registration>(col(C.registrations).where("event_id", "==", e.id))).filter((r) => r.status === "registered");
-    for (const r of regs) {
-      const res = await getDoc<RaceResult>(C.results, r.id);
-      if (res?.completed) continue;
-      const already = await count(notifCol(r.user_id).where("data.registration_id", "==", r.id).limit(1));
-      if (already) continue;
-      const target = e.distances.find((d) => d.id === r.distance_id)?.distance_m ?? 0;
-      const left = Math.max(target - (res?.distance_m ?? 0), 0) / 1000;
-      await notify(r.user_id, "due", `ใกล้ปิดส่งผล: ${e.name}`, `เหลือไม่ถึง 24 ชม. ยังขาด ${left.toFixed(1)} กม.`, `/app/run?registration=${r.id}`, { registration_id: r.id });
-      n++;
-    }
-  }
-  return n;
 }
 
 // ---------- dashboards ----------

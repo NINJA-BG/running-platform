@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { verifyGithubOidc } from "@/lib/github-oidc";
 import { isFirebaseConfigured } from "@/lib/config";
-import { refreshEventStatuses, sendReminders } from "@/lib/db";
+import { tick } from "@/lib/db";
 
 const AUDIENCE = "running-platform-cron";
 // Only this repository's scheduled workflow may run the jobs.
@@ -24,9 +24,8 @@ async function run(req: NextRequest) {
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!token || !(await authorized(token))) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   if (!isFirebaseConfigured()) return NextResponse.json({ error: "NOT_CONFIGURED" }, { status: 503 });
-  const statuses = await refreshEventStatuses();
-  const reminders = await sendReminders();
-  return NextResponse.json({ ok: true, statuses, reminders, at: new Date().toISOString() });
+  const r = await tick(Date.now(), 30e3);
+  return NextResponse.json({ ok: true, ...r, at: new Date().toISOString() });
 }
 
 export const GET = run;

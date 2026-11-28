@@ -206,10 +206,21 @@ describe("Firestore data layer scenario", () => {
     const mine = await dbm.myAppointments(runB.id, iso(Date.now() - H), iso(Date.now() + 24 * H));
     expect(mine.map((a) => a.title)).toContain("Long run");
     const sent = await dbm.sendReminders();
-    expect(sent).toBeGreaterThanOrEqual(3);
-    expect(await dbm.sendReminders()).toBe(0); // only once
+    expect(sent).toBeGreaterThanOrEqual(2);
+    expect(await dbm.sendReminders()).toBe(0); // only once per stage
     const bNotes = await dbm.listNotifications(runB.id);
-    expect(bNotes.some((n) => n.title.includes("30 นาที"))).toBe(true);
+    expect(bNotes.some((n) => n.title.includes("นาที ถึงเวลานัดวิ่ง"))).toBe(true);
+    // At the start time the "it's time" reminder goes out, once, linking to the run screen.
+    const atStart = Date.now() + 21 * 60e3;
+    expect(await dbm.sendReminders(atStart)).toBeGreaterThanOrEqual(2);
+    expect(await dbm.sendReminders(atStart + 60e3)).toBe(0);
+    const startNote = (await dbm.listNotifications(runB.id)).find((n) => n.title === "ถึงเวลานัดวิ่งแล้ว");
+    expect(startNote?.link).toBe("/app/run");
+    // Scheduler lease: a second tick within the minute is skipped.
+    const t0 = Date.now();
+    expect((await dbm.tick(t0)).ran).toBe(true);
+    expect((await dbm.tick(t0 + 5e3)).ran).toBe(false);
+    expect((await dbm.tick(t0 + 60e3)).ran).toBe(true);
     expect(await code(dbm.deleteAppointment(runB, appt.id))).toBe("FORBIDDEN");
     const sugg = await dbm.suggestPeople(owner.id);
     expect(Array.isArray(sugg)).toBe(true);

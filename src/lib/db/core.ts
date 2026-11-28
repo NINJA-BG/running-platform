@@ -32,6 +32,7 @@ export const C = {
   notifications: "notifications",
   pushTokens: "push_tokens",
   audit: "audit_logs",
+  meta: "meta",
 } as const;
 
 export class AppError extends Error {

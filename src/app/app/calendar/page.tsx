@@ -1,3 +1,4 @@
+import { kickScheduler } from "@/lib/scheduler";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { followLists, myAppointments, myGroups, myRegistrations } from "@/lib/db";
@@ -13,6 +14,7 @@ type Item = { key: string; time: string; title: string; meta: string; kind: "app
 const MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 
 export default async function Calendar({ searchParams }: { searchParams: Promise<{ m?: string; d?: string; new?: string }> }) {
+  kickScheduler();
   const sp = await searchParams;
   const user = await requireUser("/app/calendar");
   const today = bangkokDateKey(new Date());

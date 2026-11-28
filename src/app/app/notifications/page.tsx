@@ -1,3 +1,4 @@
+import { kickScheduler } from "@/lib/scheduler";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getPrefs, listNotifications } from "@/lib/db";
@@ -19,7 +20,7 @@ const TYPES = [
   ["event_open", "เปิดรับสมัครกิจกรรม", "งานใหม่จากผู้จัดที่คุณเคยร่วมงาน"],
   ["due", "ใกล้ถึงกำหนด", "ใกล้ปิดส่งผลแต่ยังวิ่งไม่ครบระยะ"],
   ["invite", "เพื่อนชวนวิ่ง", "มีคนชวนนัดวิ่ง หรือเข้ากลุ่มของคุณ"],
-  ["appointment", "นัดหมายวิ่ง", "เตือนก่อนเวลานัด 1 วัน และ 30 นาที"],
+  ["appointment", "เตือนตามเวลา", "นัดวิ่ง วิ่งกลุ่ม และงานที่สมัคร: ล่วงหน้า 1 วัน · ก่อน 30 นาที · เมื่อถึงเวลา"],
   ["follow", "มีคนติดตาม", "เมื่อมีคนเริ่มติดตามคุณ"],
   ["goal", "ครบเป้าหมาย", "ครบระยะของงานที่สมัคร"],
   ["result", "ผลการตรวจ", "เมื่อผู้จัดตรวจผลของคุณ"],
@@ -27,6 +28,7 @@ const TYPES = [
 ] as const;
 
 export default async function Notifications({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  kickScheduler();
   const { tab = "list" } = await searchParams;
   const user = await requireUser("/app/notifications");
   const [list, prefs] = await Promise.all([listNotifications(user.id, 60), getPrefs(user.id)]);
@@ -56,7 +58,7 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
               </div>
             ))}
             <h2 className="mb-1 mt-4 text-sm font-semibold">รูปแบบการเตือน</h2>
-            {([["vibrate", "สั่นเมื่อมีแจ้งเตือน", "Android: สั่นตามประเภทแจ้งเตือน · iPhone สั่นตามการตั้งค่าเครื่อง ระหว่างวิ่งแจ้งบนจออย่างเดียว"], ["quiet_hours", "ช่วงเงียบ 22:00–06:00", "ไม่เด้งเตือนช่วงนี้ ยกเว้นเตือนนัดวิ่งเช้า"]] as const).map(([k, n, d]) => (
+            {([["vibrate", "สั่นเมื่อมีแจ้งเตือน", "Android: สั่นตามประเภทแจ้งเตือน · iPhone สั่นตามการตั้งค่าเครื่อง ระหว่างวิ่งแจ้งบนจออย่างเดียว"], ["quiet_hours", "ช่วงเงียบ 22:00–06:00", "ไม่เด้งเตือนช่วงนี้ ยกเว้นเตือนตามเวลานัด/งานวิ่ง"]] as const).map(([k, n, d]) => (
               <div key={k} className="flex items-center gap-3 border-b border-[#1c2021] py-2.5">
                 <div className="flex-1"><p className="text-sm">{n}</p><p className="text-xs leading-relaxed text-muted">{d}</p></div>
                 <Switch k={k} on={Boolean(prefs[k as keyof typeof prefs] ?? true)} name={n} />

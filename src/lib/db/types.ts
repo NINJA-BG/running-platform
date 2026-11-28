@@ -67,6 +67,9 @@ export type EventDoc = {
   reg_count: number;
   dist_counts: Record<string, number>;
   reg_seq: number;
+  reminded_24h?: boolean;
+  reminded_30m?: boolean;
+  reminded_start?: boolean;
 };
 
 export type LatLng = { lat: number; lng: number };
@@ -80,7 +83,7 @@ export type Registration = {
 
 export type GroupRun = {
   owner_id: string; name: string; code: string; start_at: string; mode: "same_place" | "anywhere";
-  target_m: number | null; meeting_point: string | null; reminded_24h: boolean; reminded_30m: boolean; created_at: string;
+  target_m: number | null; meeting_point: string | null; reminded_24h: boolean; reminded_30m: boolean; reminded_start?: boolean; created_at: string;
 };
 export type GroupMember = { group_id: string; user_id: string; joined_at: string };
 
@@ -129,7 +132,7 @@ export type RunPhoto = { session_id: string; user_id: string; path: string; url:
 export type Follow = { follower_id: string; followee_id: string; created_at: string };
 export type Appointment = {
   owner_id: string; title: string; start_at: string; target_m: number | null; location: string | null;
-  visibility: "friends" | "public"; group_id: string | null; reminded_24h: boolean; reminded_30m: boolean; created_at: string;
+  visibility: "friends" | "public"; group_id: string | null; reminded_24h: boolean; reminded_30m: boolean; reminded_start?: boolean; created_at: string;
 };
 export type Invite = { appointment_id: string; user_id: string; owner_id: string; status: "invited" | "accepted" | "declined"; created_at: string };
 

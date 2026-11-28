@@ -1,3 +1,4 @@
+import { kickScheduler } from "@/lib/scheduler";
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
@@ -9,6 +10,7 @@ import { duration, km, pace, thDate } from "@/lib/format";
 export const metadata = { title: "หน้าหลัก" };
 
 export default async function RunnerHome() {
+  kickScheduler();
   const user = await requireUser();
   const [stats, regs, sessions, unread, active] = await Promise.all([
     runnerStats(user.id),
