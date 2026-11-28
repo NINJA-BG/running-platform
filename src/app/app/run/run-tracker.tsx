@@ -53,7 +53,8 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
   const [lastFix, setLastFix] = useState<{ at: number; acc: number } | null>(null);
   const [now, setNow] = useState(0);
   const [flash, setFlash] = useState<{ title: string; body: string } | null>(null);
-  const canVibrate = typeof navigator !== "undefined" && "vibrate" in navigator;
+  // Browser-only facts live in state (set after mount) so the server HTML matches the first client render.
+  const [canVibrate, setCanVibrate] = useState(true);
   const [here, setHere] = useState<{ lat: number; lng: number; acc: number } | null>(null);
   const [sport, setSport] = useState<SportId>("run");
   const [runType, setRunType] = useState<string | null>(null);
@@ -78,6 +79,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
         const onIos = isIos();
         setIos(onIos);
         setCanHr(hrSupported());
+        setCanVibrate("vibrate" in navigator);
         const lv = localStorage.getItem("wing-live");
         // On by default on Android (silent notification); opt-in on iPhone because it pauses other music.
         setLiveOn(lv === null ? !onIos : lv === "1");
