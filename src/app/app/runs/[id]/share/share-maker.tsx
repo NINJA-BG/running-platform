@@ -6,6 +6,18 @@ import type { LngLat } from "@/components/route-map";
 type Run = { title: string; startedAt: string; distanceM: number; seconds: number; route: LngLat[] };
 type Group = { name: string; members: { name: string; distance_m: number; seconds: number }[] };
 type Bg = "clear" | "dark" | "lime";
+type Layout = "sticker" | "card";
+type Lang = "en" | "th";
+
+const WING_PATH = "M92 140H152L190 278L224 172H272L306 278L344 140H404L340 362H284L248 248L212 362H156Z";
+
+function hms(total: number, lang: Lang) {
+  const s = Math.max(0, Math.round(total));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (lang === "th") return h ? `${h} ชม. ${two(m)} นาที` : `${m} นาที ${two(sec)} วิ`;
+  return h ? `${h}h ${two(m)}m ${two(sec)}s` : `${m}m ${two(sec)}s`;
+}
 
 const THEMES: Record<Bg, { card: string | null; ink: string; hero: string; sub: string; route: string; label: string; note: string }> = {
   clear: { card: null, ink: "#ffffff", hero: "#c6f432", sub: "#e8ece9", route: "#c6f432", label: "โปร่งใส", note: "ลายตารางคือส่วนโปร่งใส วางทับรูปใน Story ได้" },
@@ -18,8 +30,10 @@ const W = 1080, H = 1920;
 export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group | null; profileUrl: string | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [bg, setBg] = useState<Bg>("clear");
+  const [layout, setLayout] = useState<Layout>("sticker");
+  const [lang, setLang] = useState<Lang>("en");
   const [src, setSrc] = useState<"me" | "group">("me");
-  const [show, setShow] = useState({ route: true, pace: true, caption: true });
+  const [show, setShow] = useState({ route: true, pace: true, caption: false });
   const [msg, setMsg] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -43,6 +57,82 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       ctx.fillText(s, x, y);
       ctx.shadowBlur = 0;
     };
+    const drawRoute = (cx: number, cy: number, bw: number, bh: number, width: number) => {
+      const lats = run.route.map((p) => p[1]), lngs = run.route.map((p) => p[0]);
+      const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+      const k = Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
+      const rw = Math.max((maxLng - minLng) * k, 1e-6), rh = Math.max(maxLat - minLat, 1e-6);
+      const sc = Math.min(bw / rw, bh / rh);
+      const ox = cx - (rw * sc) / 2, oy = cy + (rh * sc) / 2;
+      ctx.beginPath();
+      run.route.forEach((p, i) => {
+        const px = ox + (p[0] - minLng) * k * sc, py = oy - (p[1] - minLat) * sc;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.strokeStyle = t.route;
+      ctx.lineWidth = width;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      if (shadow) { ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 20; }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    };
+
+    if (layout === "sticker" && src === "me") {
+      // Centered stack like a story sticker: label / big value ×3, route shape, logo.
+      const L = lang === "en"
+        ? { d: "Distance", p: "Pace", t: "Time", km: "km", pk: "/km" }
+        : { d: "ระยะทาง", p: "เพซเฉลี่ย", t: "เวลา", km: "กม.", pk: "/กม." };
+      const rows: [string, string][] = [[L.d, `${km(run.distanceM)} ${L.km}`]];
+      if (show.pace) rows.push([L.p, `${pace(run.seconds / Math.max(run.distanceM / 1000, 0.001))} ${L.pk}`]);
+      rows.push([L.t, hms(run.seconds, lang)]);
+      const hasRoute = show.route && run.route.length > 1;
+      const ROW = 230, ROUTE = 520, GAP = 70, LOGO = 110, CAP = show.caption ? 70 : 0;
+      const total = rows.length * ROW + (hasRoute ? GAP + ROUTE : 0) + GAP + LOGO + CAP;
+      let y = Math.max(140, (H - total) / 2);
+      const cx = W / 2;
+      ctx.textAlign = "center";
+      const labelFont = lang === "en" ? "600 46px Kanit, sans-serif" : "600 44px 'IBM Plex Sans Thai', sans-serif";
+      for (const [label, value] of rows) {
+        text(label, cx, y + 50, labelFont, t.ink);
+        text(value, cx, y + 175, "700 128px Kanit, sans-serif", bg === "clear" ? t.ink : t.hero);
+        y += ROW;
+      }
+      if (hasRoute) {
+        y += GAP;
+        drawRoute(cx, y + ROUTE / 2, 560, ROUTE, 16);
+        y += ROUTE;
+      }
+      y += GAP;
+      // Logo: Wing mark + wordmark, centered.
+      const markH = 74, markScale = markH / 270, markW = 440 * markScale;
+      ctx.font = "italic 800 92px Kanit, sans-serif";
+      const wordW = ctx.measureText("Wing").width;
+      const gap = 18, lx = cx - (markW + gap + wordW) / 2;
+      ctx.save();
+      if (shadow) { ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 18; }
+      ctx.translate(lx, y + 8);
+      ctx.scale(markScale, markScale);
+      ctx.translate(-40, -120);
+      ctx.translate(30, 8);
+      ctx.transform(1, 0, Math.tan((-11 * Math.PI) / 180), 1, 0, 0);
+      ctx.translate(6, 0);
+      ctx.fillStyle = t.hero;
+      const mark = new Path2D(WING_PATH);
+      mark.rect(372, 310, 52, 52);
+      ctx.fill(mark);
+      ctx.restore();
+      ctx.textAlign = "left";
+      text("Wing", lx + markW + gap, y + 82, "italic 800 92px Kanit, sans-serif", t.ink);
+      if (show.caption) {
+        ctx.textAlign = "center";
+        const cap = `${run.title} · ${thDate(run.startedAt)}`;
+        text(cap.length > 42 ? cap.slice(0, 41) + "…" : cap, cx, y + LOGO + 56, "500 36px 'IBM Plex Sans Thai', sans-serif", t.sub);
+      }
+      ctx.textAlign = "left";
+      return;
+    }
+
     let y = H - 120;
     const x0 = 96;
     text("One Platform. Every Run.", x0, y, "500 34px 'IBM Plex Sans Thai', sans-serif", t.sub);
@@ -82,27 +172,10 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       y -= 330;
     }
     if (show.route && run.route.length > 1) {
-      const lats = run.route.map((p) => p[1]), lngs = run.route.map((p) => p[0]);
-      const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
-      const k = Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
-      const bw = 620, bh = Math.min(560, y - 200);
-      const s = Math.min(bw / Math.max((maxLng - minLng) * k, 1e-6), bh / Math.max(maxLat - minLat, 1e-6));
-      const ox = x0, oy = y - 40;
-      ctx.beginPath();
-      run.route.forEach((p, i) => {
-        const px = ox + (p[0] - minLng) * k * s;
-        const py = oy - (p[1] - minLat) * s;
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      });
-      ctx.strokeStyle = t.route;
-      ctx.lineWidth = 14;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      if (shadow) { ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 20; }
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+      const bh = Math.min(560, y - 200);
+      drawRoute(x0 + 310, y - 40 - bh / 2, 620, bh, 14);
     }
-  }, [bg, src, show, run, group]);
+  }, [bg, src, show, run, group, layout, lang]);
 
   useEffect(() => { if (ready) draw(); }, [ready, draw]);
 
@@ -158,6 +231,22 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
         <canvas ref={canvas} width={W} height={H} className="block h-[416px] w-[234px]" role="img" aria-label="ตัวอย่างภาพที่จะบันทึก" />
       </div>
       <p className="text-center text-xs text-muted">{THEMES[bg].note}</p>
+      {src === "me" && (
+        <fieldset>
+          <legend className="mb-2 text-[13px] font-semibold">รูปแบบ</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {([["sticker", "สติกเกอร์กลางภาพ"], ["card", "ตัวเลขใหญ่ชิดซ้าย"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={layout === k} onClick={() => setLayout(k)} className={chip(layout === k)}>{l}</button>)}
+          </div>
+        </fieldset>
+      )}
+      {src === "me" && layout === "sticker" && (
+        <fieldset>
+          <legend className="mb-2 text-[13px] font-semibold">ภาษาบนภาพ</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {([["en", "English"], ["th", "ไทย"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={lang === k} onClick={() => setLang(k)} className={chip(lang === k)}>{l}</button>)}
+          </div>
+        </fieldset>
+      )}
       <fieldset>
         <legend className="mb-2 text-[13px] font-semibold">พื้นหลัง</legend>
         <div className="grid grid-cols-3 gap-2">{(Object.keys(THEMES) as Bg[]).map((k) => <button key={k} type="button" aria-pressed={bg === k} onClick={() => setBg(k)} className={chip(bg === k)}>{THEMES[k].label}</button>)}</div>
