@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth";
+import { getEventRoutes, getOrganizer, listEventsByStatus } from "@/lib/db";
 import { StaffHead } from "@/components/staff-shell";
 import { Alert, Badge, Empty } from "@/components/ui";
 import { setEventStatus } from "@/app/actions/org";
@@ -8,10 +9,16 @@ import { thDate } from "@/lib/format";
 
 export default async function AdminEvents({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; all?: string }> }) {
   const sp = await searchParams;
-  const supabase = await createClient();
-  const { data: pending } = await supabase.from("events").select("id,name,code,event_type,competition_type,start_at,end_at,max_participants,updated_at,organizers(name),event_distances(id,label),event_routes(distance_id)").eq("status", "pending_approval").order("updated_at");
-  const { data: all } = sp.all ? await supabase.from("events").select("id,name,status,start_at,organizers(name)").order("start_at", { ascending: false }).limit(200) : { data: null };
-  type P = { id: string; name: string; code: string; event_type: string; competition_type: string; start_at: string; end_at: string; max_participants: number | null; updated_at: string; organizers: { name: string }; event_distances: { id: string; label: string }[]; event_routes: { distance_id: string }[] };
+  await requireAdmin();
+  const pendingRaw = (await listEventsByStatus("pending_approval")).sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+  const allRaw = sp.all ? (await listEventsByStatus()).sort((a, b) => b.start_at.localeCompare(a.start_at)).slice(0, 200) : null;
+  const orgIds = [...new Set([...pendingRaw, ...(allRaw ?? [])].map((e) => e.organizer_id))];
+  const orgs = new Map((await Promise.all(orgIds.map(getOrganizer))).filter(Boolean).map((o) => [o!.id, o!.name]));
+  const pending = await Promise.all(pendingRaw.map(async (e) => ({
+    ...e, organizers: { name: orgs.get(e.organizer_id) ?? "" }, event_distances: e.distances.map((d) => ({ id: d.id, label: d.label })),
+    event_routes: (await getEventRoutes(e)).map((r) => ({ distance_id: r.distance_id })),
+  })));
+  const all = allRaw?.map((e) => ({ id: e.id, name: e.name, status: e.status, start_at: e.start_at, organizers: { name: orgs.get(e.organizer_id) ?? "" } })) ?? null;
   return (
     <>
       <StaffHead title="อนุมัติกิจกรรม" sub="กิจกรรมจะเปิดให้นักวิ่งเห็นหลังอนุมัติเท่านั้น" actions={<Link href={sp.all ? "/admin/events" : "/admin/events?all=1"} className="text-sm text-royal">{sp.all ? "ดูเฉพาะรออนุมัติ" : "ดูกิจกรรมทั้งหมด"}</Link>} />
@@ -20,7 +27,7 @@ export default async function AdminEvents({ searchParams }: { searchParams: Prom
       {all ? (
         <div className="overflow-x-auto rounded-2xl border border-line-light bg-white">
           <table className="w-full min-w-[600px] text-sm"><tbody>
-            {(all as unknown as { id: string; name: string; status: string; start_at: string; organizers: { name: string } }[]).map((e) => (
+            {all.map((e) => (
               <tr key={e.id} className="border-t border-[#eef1f6] first:border-t-0">
                 <td className="px-5 py-3"><Link href={`/events/${e.id}`} className="font-medium text-royal">{e.name}</Link><div className="text-xs text-slate-muted">{e.organizers.name}</div></td>
                 <td className="px-3 py-3">{thDate(e.start_at)}</td>
@@ -34,9 +41,9 @@ export default async function AdminEvents({ searchParams }: { searchParams: Prom
             ))}
           </tbody></table>
         </div>
-      ) : (pending ?? []).length === 0 ? <Empty dark={false} title="ไม่มีกิจกรรมรออนุมัติ" /> : (
+      ) : pending.length === 0 ? <Empty dark={false} title="ไม่มีกิจกรรมรออนุมัติ" /> : (
         <div className="flex flex-col gap-3.5">
-          {((pending ?? []) as unknown as P[]).map((e) => {
+          {pending.map((e) => {
             const missing = e.event_type === "onsite" ? e.event_distances.filter((d) => !e.event_routes.some((r) => r.distance_id === d.id)) : [];
             const ok = e.event_distances.length > 0 && missing.length === 0;
             return (

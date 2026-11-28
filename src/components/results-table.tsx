@@ -1,6 +1,7 @@
-import { createClient } from "@/lib/supabase/server";
+import { getActor } from "@/lib/auth";
+import { getEvent, getMany, getSession, profileMap, sessionRouteFor, C, type RaceResult, type Registration, type WithId } from "@/lib/db";
 import { verifyResult } from "@/app/actions/org";
-import { RouteSvg, type LngLat } from "@/components/route-map";
+import { RouteSvg } from "@/components/route-map";
 import { Badge } from "@/components/ui";
 import { FLAG_TH, RESULT_STATUS_TH } from "@/components/status";
 import { duration, km, pace } from "@/lib/format";
@@ -13,8 +14,12 @@ export type ResultRow = {
 };
 
 export async function ResultsTable({ rows, back, names }: { rows: ResultRow[]; back: string; names: Record<string, string> }) {
-  const supabase = await createClient();
-  const routes = await Promise.all(rows.map((r) => (r.best_session_id ? supabase.rpc("get_session_route", { p_session: r.best_session_id }).then((x) => x.data as { coordinates: LngLat[] } | null) : Promise.resolve(null))));
+  const actor = await getActor();
+  const routes = await Promise.all(rows.map(async (r) => {
+    const s = r.best_session_id ? await getSession(r.best_session_id) : null;
+    const path = s ? await sessionRouteFor(actor, s) : null;
+    return path ? path.map((p) => [p.lng, p.lat] as [number, number]) : null;
+  }));
   return (
     <div className="overflow-x-auto">
       <div className="flex min-w-[760px] flex-col">
@@ -37,7 +42,7 @@ export async function ResultsTable({ rows, back, names }: { rows: ResultRow[]; b
               </span>
             </summary>
             <div className="flex flex-wrap items-start gap-5 px-5 pb-4">
-              <div className="w-72">{routes[i] ? <RouteSvg lines={[{ coords: routes[i]!.coordinates, color: "#2550d9" }]} height={150} dark={false} /> : <p className="text-sm text-slate-muted">ไม่มีเส้นทาง</p>}</div>
+              <div className="w-72">{routes[i] ? <RouteSvg lines={[{ coords: routes[i]!, color: "#2550d9" }]} height={150} dark={false} /> : <p className="text-sm text-slate-muted">ไม่มีเส้นทาง</p>}</div>
               <div className="flex flex-1 flex-col gap-2">
                 {r.reject_reason && <p className="text-sm text-bad">เหตุผลที่ไม่ผ่าน: {r.reject_reason}</p>}
                 <div className="flex flex-wrap gap-2">
@@ -65,10 +70,22 @@ export async function ResultsTable({ rows, back, names }: { rows: ResultRow[]; b
   );
 }
 
+// Results -> table rows with registration number, distance label and event name.
+export async function resultRows(results: WithId<RaceResult>[], withEvent = false): Promise<(ResultRow & { user_id: string })[]> {
+  const regs = new Map((await getMany<Registration>(C.registrations, results.map((r) => r.registration_id))).map((r) => [r.id, r]));
+  const events = new Map((await Promise.all([...new Set(results.map((r) => r.event_id))].map(getEvent))).filter(Boolean).map((e) => [e!.id, e!]));
+  return results.map((r) => {
+    const e = events.get(r.event_id);
+    return {
+      ...r,
+      registrations: { reg_no: regs.get(r.registration_id)?.reg_no ?? "-", event_distances: { label: e?.distances.find((d) => d.id === r.distance_id)?.label ?? "" } },
+      events: withEvent && e ? { name: e.name } : null,
+    };
+  });
+}
+
 export async function resultNames(rows: { id: string; user_id: string }[]) {
   if (!rows.length) return {};
-  const supabase = await createClient();
-  const { data } = await supabase.from("user_profiles").select("user_id,display_name").in("user_id", [...new Set(rows.map((r) => r.user_id))]);
-  const by = new Map((data ?? []).map((p) => [p.user_id, p.display_name]));
-  return Object.fromEntries(rows.map((r) => [r.id, by.get(r.user_id) ?? "นักวิ่ง"]));
+  const by = await profileMap(rows.map((r) => r.user_id));
+  return Object.fromEntries(rows.map((r) => [r.id, by.get(r.user_id)?.display_name ?? "นักวิ่ง"]));
 }

@@ -1,5 +1,5 @@
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
+import { listUsers } from "@/lib/db";
 import { StaffHead } from "@/components/staff-shell";
 import { Alert, Badge } from "@/components/ui";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -8,27 +8,23 @@ import { thDate } from "@/lib/format";
 
 export default async function AdminUsers({ searchParams }: { searchParams: Promise<{ q?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams;
-  const me = await getCurrentUser();
-  const supabase = await createClient();
-  let q = supabase.from("users").select("id,email,role,status,created_at").order("created_at", { ascending: false }).limit(200);
-  const term = (sp.q ?? "").trim().replace(/[%_,()]/g, "");
-  if (term) q = q.ilike("email", `%${term}%`);
-  const { data: users } = await q;
-  const ids = (users ?? []).map((u) => u.id);
-  const { data: profs } = ids.length ? await supabase.from("user_profiles").select("user_id,display_name,username").in("user_id", ids) : { data: [] };
-  const p = new Map((profs ?? []).map((x) => [x.user_id, x]));
+  const me = await requireAdmin();
+  const term = (sp.q ?? "").trim().toLowerCase().slice(0, 100);
+  const all = await listUsers(term ? 2000 : 200);
+  const users = term ? all.filter((u) => u.email.includes(term) || (u.profile?.display_name ?? "").toLowerCase().includes(term) || (u.profile?.username ?? "").includes(term)).slice(0, 200) : all;
+  const p = new Map(users.map((u) => [u.id, u.profile]));
   const back = `/admin/users${term ? `?q=${encodeURIComponent(term)}` : ""}`;
   return (
     <>
       <StaffHead title="ผู้ใช้" sub="เปลี่ยนสิทธิ์ Admin หรือระงับบัญชี ทุกการเปลี่ยนแปลงถูกบันทึกใน Audit log" />
       {sp.ok && <div className="mb-4"><Alert dark={false} tone="ok">{sp.ok}</Alert></div>}
       {sp.error && <div className="mb-4"><Alert dark={false} tone="bad">{sp.error}</Alert></div>}
-      <form className="mb-4 flex gap-2"><label htmlFor="uq" className="sr-only">ค้นหาอีเมล</label><input id="uq" name="q" defaultValue={sp.q} placeholder="ค้นหาด้วยอีเมล" className="h-10 w-72 rounded-lg border border-[#cbd3e1] bg-white px-3 text-sm" /><button className="h-10 rounded-lg border border-[#cbd3e1] bg-white px-4 text-sm">ค้นหา</button></form>
+      <form className="mb-4 flex gap-2"><label htmlFor="uq" className="sr-only">ค้นหาอีเมล</label><input id="uq" name="q" defaultValue={sp.q} placeholder="ค้นหาอีเมล ชื่อ หรือชื่อผู้ใช้" className="h-10 w-72 rounded-lg border border-[#cbd3e1] bg-white px-3 text-sm" /><button className="h-10 rounded-lg border border-[#cbd3e1] bg-white px-4 text-sm">ค้นหา</button></form>
       <div className="overflow-x-auto rounded-2xl border border-line-light bg-white">
         <table className="w-full min-w-[720px] text-sm">
           <thead className="text-left text-xs text-slate-muted"><tr><th className="px-5 py-3 font-medium">ผู้ใช้</th><th className="px-3 py-3 font-medium">สมัครเมื่อ</th><th className="px-3 py-3 font-medium">สิทธิ์</th><th className="px-5 py-3 font-medium text-right">จัดการ</th></tr></thead>
           <tbody>
-            {(users ?? []).map((u) => (
+            {users.map((u) => (
               <tr key={u.id} className="border-t border-[#eef1f6]">
                 <td className="px-5 py-3"><div className="font-medium">{p.get(u.id)?.display_name ?? "-"}</div><div className="text-xs text-slate-muted">{u.email}{p.get(u.id)?.username ? ` · @${p.get(u.id)?.username}` : ""}</div></td>
                 <td className="px-3 py-3">{thDate(u.created_at)}</td>

@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { C, getDoc, getEvent, getGroup, getRegistration, getSession, mySessions, runnerStats, sessionPhotos, sessionRouteFor, type RaceResult } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
 import { Alert, Card } from "@/components/ui";
-import { RouteMap, type LngLat } from "@/components/route-map";
+import { RouteMap } from "@/components/route-map";
 import { duration, km, pace, thDate } from "@/lib/format";
 import { analyzeRun } from "@/lib/health";
 import { FLAG_TH } from "@/components/status";
@@ -17,35 +17,37 @@ export default async function RunSummary({ params, searchParams }: { params: Pro
   const { id } = await params;
   const { new: isNew } = await searchParams;
   const user = await requireUser(`/app/runs/${id}`);
-  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const supabase = await createClient();
-  const { data: s } = await supabase.from("running_sessions")
-    .select("*, registrations(id,event_id,events(id,name,competition_type),event_distances(distance_m,label),race_results(id,status,completed,reject_reason,distance_m)), group_runs(id,name)")
-    .eq("id", id).maybeSingle();
+  const s = await getSession(id);
   if (!s || s.user_id !== user.id) notFound();
-  const [{ data: route }, { data: splitsRaw }, { data: stats }, { data: photos }, { data: hist }] = await Promise.all([
-    supabase.rpc("get_session_route", { p_session: id }),
-    supabase.rpc("get_session_splits", { p_session: id }),
-    supabase.rpc("runner_stats"),
-    supabase.from("run_photos").select("id,path").eq("session_id", id).order("created_at"),
-    supabase.from("running_sessions").select("distance_m,moving_seconds").eq("user_id", user.id).eq("status", "finished").neq("id", id).order("started_at", { ascending: false }).limit(20),
+  const [route, stats, photos, histAll, regDoc, ev, group] = await Promise.all([
+    sessionRouteFor({ id: user.id, role: user.role }, s),
+    runnerStats(user.id),
+    sessionPhotos(id),
+    mySessions(user.id, 21),
+    s.registration_id ? getRegistration(s.registration_id) : null,
+    getEvent(s.event_id),
+    s.group_id ? getGroup(s.group_id) : null,
   ]);
+  const hist = histAll.filter((h) => h.id !== id).slice(0, 20);
+  const resultDoc = regDoc ? await getDoc<RaceResult>(C.results, regDoc.id) : null;
+  const splitsRaw = s.splits;
   const splits = ((splitsRaw ?? []) as number[]).filter((x) => x > 0);
-  const st = (stats ?? { week_distance_m: 0, prev4_week_avg_m: 0 }) as { week_distance_m: number; prev4_week_avg_m: number };
-  const histD = (hist ?? []).reduce((a, h) => a + Number(h.distance_m), 0);
-  const histT = (hist ?? []).reduce((a, h) => a + h.moving_seconds, 0);
+  const st = stats;
+  const histD = hist.reduce((a, h) => a + Number(h.distance_m), 0);
+  const histT = hist.reduce((a, h) => a + h.moving_seconds, 0);
   const health = analyzeRun({
     distanceM: Number(s.distance_m), movingSeconds: s.moving_seconds, splits,
     weightKg: user.profile.weight_kg ? Number(user.profile.weight_kg) : null,
     typicalPaceS: histD > 3000 ? histT / (histD / 1000) : null,
     weekDistanceM: Number(st.week_distance_m), prev4WeekAvgM: Number(st.prev4_week_avg_m),
   });
-  const reg = s.registrations as unknown as { id: string; events: { id: string; name: string; competition_type: string }; event_distances: { distance_m: number; label: string }; race_results: { id: string; status: string; completed: boolean; reject_reason: string | null } | { id: string; status: string; completed: boolean; reject_reason: string | null }[] | null } | null;
-  const result = reg ? (Array.isArray(reg.race_results) ? reg.race_results[0] : reg.race_results) : null;
-  const title = reg?.events.name ?? (s.group_runs as { name: string } | null)?.name ?? "วิ่งส่วนตัว";
+  const dist = ev?.distances.find((d) => d.id === s.distance_id);
+  const reg = regDoc && ev && dist ? { id: regDoc.id, events: { id: ev.id, name: ev.name, competition_type: ev.competition_type }, event_distances: dist } : null;
+  const result = resultDoc ? { ...resultDoc, id: resultDoc.id } : null;
+  const title = reg?.events.name ?? group?.name ?? "วิ่งส่วนตัว";
   const maxSplit = Math.max(...splits, 1), minSplit = Math.min(...splits, maxSplit);
   const fastest = Math.min(...splits);
-  const photoList = (photos ?? []).map((p) => ({ id: p.id, path: p.path, url: supabase.storage.from("run-photos").getPublicUrl(p.path).data.publicUrl }));
+  const photoList = photos.map((p) => ({ id: p.id, path: p.path, url: p.url }));
   const effortTh = { easy: "เบา", moderate: "ปานกลาง", hard: "ค่อนข้างหนัก" } as const;
 
   return (
@@ -64,7 +66,7 @@ export default async function RunSummary({ params, searchParams }: { params: Pro
         {s.flags?.length > 0 && <Alert tone="warn">สิ่งที่ระบบพบ: {s.flags.map((f: string) => FLAG_TH[f] ?? f).join(" · ")}</Alert>}
 
         <Card className="flex flex-col gap-2 bg-ink-2">
-          {route ? <RouteMap lines={[{ coords: (route as { coordinates: LngLat[] }).coordinates }]} height={200} /> : <p className="py-6 text-center text-sm text-muted">ไม่มีเส้นทางให้แสดง</p>}
+          {route ? <RouteMap lines={[{ coords: route.map((p) => [p.lng, p.lat] as [number, number]) }]} height={200} /> : <p className="py-6 text-center text-sm text-muted">ไม่มีเส้นทางให้แสดง</p>}
           <p className="font-display text-[22px] font-extrabold italic leading-tight">{title}</p>
           <p className="text-xs text-muted">{thDate(s.started_at, true)}{reg ? ` · ${reg.event_distances.label}` : ""}</p>
         </Card>
@@ -86,7 +88,7 @@ export default async function RunSummary({ params, searchParams }: { params: Pro
           </Card>
         )}
 
-        <Photos sessionId={id} userId={user.id} initial={photoList} />
+        <Photos sessionId={id} initial={photoList} />
 
         <section aria-labelledby="health-h" className="flex flex-col gap-3 rounded-[18px] border border-line bg-ink-2 p-4">
           <div>

@@ -1,7 +1,7 @@
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { myRegistrations } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
 import { Alert, Badge, Empty } from "@/components/ui";
 import { km, thDate } from "@/lib/format";
@@ -11,16 +11,12 @@ import { ConfirmButton } from "@/components/confirm-button";
 
 export const metadata = { title: "งานที่สมัคร" };
 
-type Row = { id: string; reg_no: string; status: string; created_at: string; events: { id: string; name: string; status: string; start_at: string; end_at: string; reg_end_at: string; competition_type: string }; event_distances: { label: string; distance_m: number }; race_results: { id: string; status: string; completed: boolean; distance_m: number } | { id: string; status: string; completed: boolean; distance_m: number }[] | null };
-
 export default async function MyEvents({ searchParams }: { searchParams: Promise<{ registered?: string; cancelled?: string; error?: string }> }) {
   const sp = await searchParams;
   const user = await requireUser("/app/my-events");
-  const supabase = await createClient();
-  const { data } = await supabase.from("registrations")
-    .select("id,reg_no,status,created_at,events(id,name,status,start_at,end_at,reg_end_at,competition_type),event_distances(label,distance_m),race_results(id,status,completed,distance_m)")
-    .eq("user_id", user.id).order("created_at", { ascending: false });
-  const rows = (data ?? []) as unknown as Row[];
+  const regs = await myRegistrations(user.id);
+  const rows = regs.filter((r) => r.distance).sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((r) => ({ id: r.id, reg_no: r.reg_no, status: r.status, events: r.event, event_distances: r.distance!, race_results: r.result }));
   const now = nowMs();
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-3 pb-6">
@@ -30,7 +26,7 @@ export default async function MyEvents({ searchParams }: { searchParams: Promise
         {sp.cancelled && <Alert tone="info">ยกเลิกการสมัครแล้ว ที่นั่งคืนให้คนอื่นแล้ว</Alert>}
         {sp.error && <Alert tone="bad">{sp.error}</Alert>}
         {rows.length === 0 ? <Empty title="ยังไม่ได้สมัครงาน"><Link href="/events" className="text-lime">ดูกิจกรรมที่เปิดรับ</Link></Empty> : rows.map((r) => {
-          const res = Array.isArray(r.race_results) ? r.race_results[0] : r.race_results;
+          const res = r.race_results;
           const cancelled = r.status === "cancelled";
           const canCancel = !cancelled && now <= Date.parse(r.events.reg_end_at) && !res;
           const canRun = !cancelled && ["published", "registration_closed", "ongoing"].includes(r.events.status) && now >= Date.parse(r.events.start_at) && now <= Date.parse(r.events.end_at);

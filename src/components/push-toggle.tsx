@@ -1,12 +1,18 @@
 "use client";
 import { useEffect, useState } from "react";
-import { getBrowserClient } from "@/lib/supabase/client";
+import { getMessaging, getToken, deleteToken, isSupported } from "firebase/messaging";
+import { firebaseApp } from "@/lib/firebase/client";
 import { config } from "@/lib/config";
 
-function urlB64ToUint8Array(b64: string) {
-  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
-  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+const TOKEN_KEY = "fcm-token";
+
+async function fcmToken(reg: ServiceWorkerRegistration) {
+  return getToken(getMessaging(firebaseApp()), { vapidKey: config.vapidKey, serviceWorkerRegistration: reg });
+}
+
+async function sendToken(method: "POST" | "DELETE", token: string) {
+  const res = await fetch("/api/push/token", { method, headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
+  if (!res.ok) throw new Error("token");
 }
 
 type Status = "checking" | "unsupported" | "ios-install" | "no-config" | "denied" | "off" | "on" | "working";
@@ -23,11 +29,18 @@ export function PushToggle() {
         setStatus(ios && !standalone ? "ios-install" : "unsupported");
         return;
       }
-      if (!config.vapidPublicKey) { setStatus("no-config"); return; }
+      if (!config.vapidKey || !config.firebase.messagingSenderId) { setStatus("no-config"); return; }
+      if (!(await isSupported())) { setStatus(ios && !standalone ? "ios-install" : "unsupported"); return; }
       if (Notification.permission === "denied") { setStatus("denied"); return; }
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
-      setStatus(sub ? "on" : "off");
+      const saved = localStorage.getItem(TOKEN_KEY);
+      if (sub && saved && Notification.permission === "granted") {
+        // Tokens can rotate; refresh quietly so the server keeps a working one.
+        const t = await fcmToken(reg).catch(() => null);
+        if (t && t !== saved) { await sendToken("POST", t).catch(() => {}); localStorage.setItem(TOKEN_KEY, t); }
+        setStatus("on");
+      } else setStatus("off");
     })().catch(() => setStatus("unsupported"));
   }, []);
 
@@ -38,15 +51,10 @@ export function PushToggle() {
       const perm = await Notification.requestPermission();
       if (perm !== "granted") { setStatus(perm === "denied" ? "denied" : "off"); return; }
       const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(config.vapidPublicKey) });
-      const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
-      const supabase = getBrowserClient();
-      const { data: auth } = await supabase.auth.getUser();
-      const { error: e } = await supabase.from("push_subscriptions").upsert(
-        { user_id: auth.user!.id, endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth, user_agent: navigator.userAgent.slice(0, 200) },
-        { onConflict: "endpoint" },
-      );
-      if (e) throw e;
+      const token = await fcmToken(reg);
+      if (!token) throw new Error("no token");
+      await sendToken("POST", token);
+      localStorage.setItem(TOKEN_KEY, token);
       setStatus("on");
     } catch {
       setError("เปิดการแจ้งเตือนไม่สำเร็จ ลองใหม่อีกครั้ง");
@@ -56,12 +64,12 @@ export function PushToggle() {
 
   async function disable() {
     setStatus("working");
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription();
-    if (sub) {
-      await getBrowserClient().from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
-      await sub.unsubscribe();
-    }
+    try {
+      const saved = localStorage.getItem(TOKEN_KEY);
+      if (saved) await sendToken("DELETE", saved).catch(() => {});
+      await deleteToken(getMessaging(firebaseApp())).catch(() => {});
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {}
     setStatus("off");
   }
 
@@ -84,7 +92,7 @@ export function PushToggle() {
       ) : status === "unsupported" ? (
         <p className="text-[13px] text-soft">เบราว์เซอร์นี้ไม่รองรับแจ้งเตือนเด้ง ลองเปิดด้วย Chrome หรือ Safari เวอร์ชันล่าสุด</p>
       ) : status === "no-config" ? (
-        <p className="text-[13px] text-soft">ระบบยังไม่ได้ตั้งค่าแจ้งเตือนเด้ง (VAPID key) ผู้ดูแลระบบต้องตั้งค่าก่อน ระหว่างนี้แจ้งเตือนยังดูได้ในหน้านี้</p>
+        <p className="text-[13px] text-soft">ระบบยังไม่ได้ตั้งค่าแจ้งเตือนเด้ง (Firebase Cloud Messaging) ผู้ดูแลระบบต้องตั้งค่าก่อน ระหว่างนี้แจ้งเตือนยังดูได้ในหน้านี้</p>
       ) : status === "denied" ? (
         <p className="text-[13px] text-soft">คุณเคยปิดสิทธิ์แจ้งเตือนของเว็บนี้ไว้ เปิดใหม่ได้ที่การตั้งค่าเบราว์เซอร์ › การแจ้งเตือน</p>
       ) : (

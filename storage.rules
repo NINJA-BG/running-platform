@@ -1,0 +1,10 @@
+rules_version = '2';
+// Uploads go through the server (/api/upload), which checks the file and the user.
+// Files are served by unguessable download-token URLs created by the server.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

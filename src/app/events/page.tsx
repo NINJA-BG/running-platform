@@ -2,8 +2,8 @@ import Link from "next/link";
 import { PublicHeader } from "@/components/public-header";
 import { EventCard, type EventCardData } from "@/components/event-card";
 import { Alert, Empty } from "@/components/ui";
-import { createClient } from "@/lib/supabase/server";
-import { isSupabaseConfigured } from "@/lib/config";
+import { isFirebaseConfigured } from "@/lib/config";
+import { listEventsByStatus, listPublicEvents, refreshEventStatuses } from "@/lib/db";
 
 export const metadata = { title: "กิจกรรม" };
 
@@ -18,20 +18,18 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
   const { type = "all", q = "" } = await searchParams;
   let events: EventCardData[] = [];
   let failed = false;
-  if (isSupabaseConfigured()) {
-    const supabase = await createClient();
-    await supabase.rpc("refresh_event_statuses");
-    let query = supabase
-      .from("events")
-      .select("id,name,event_type,competition_type,status,start_at,end_at,reg_end_at,banner_url,location_name,event_distances(label)")
-      .order("start_at", { ascending: type !== "past" })
-      .limit(60);
-    query = type === "past" ? query.in("status", ["completed"]) : query.in("status", ["published", "registration_closed", "ongoing"]);
-    if (type === "virtual" || type === "onsite") query = query.eq("event_type", type);
-    if (q.trim()) query = query.ilike("name", `%${q.trim().replace(/[%_]/g, "")}%`);
-    const { data, error } = await query;
-    events = (data ?? []) as EventCardData[];
-    failed = Boolean(error);
+  if (isFirebaseConfigured()) {
+    try {
+      await refreshEventStatuses();
+      const term = q.trim().toLowerCase();
+      const rows = type === "past"
+        ? (await listEventsByStatus("completed")).filter((e) => !term || e.name.toLowerCase().includes(term)).sort((a, b) => b.start_at.localeCompare(a.start_at))
+        : await listPublicEvents({ type: type === "virtual" || type === "onsite" ? type : undefined, q: term || undefined });
+      events = rows.slice(0, 60).map((e) => ({ ...e, event_distances: e.distances.map((d) => ({ label: d.label })) })) as unknown as EventCardData[];
+    } catch (err) {
+      console.error(err);
+      failed = true;
+    }
   }
   return (
     <div className="theme-runner min-h-dvh">
@@ -55,7 +53,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
             </Link>
           ))}
         </nav>
-        {!isSupabaseConfigured() ? (
+        {!isFirebaseConfigured() ? (
           <Alert tone="warn">ระบบยังไม่ได้เชื่อมต่อฐานข้อมูล <Link href="/setup" className="underline">ดูหน้าตั้งค่า</Link></Alert>
         ) : failed ? (
           <Alert tone="bad">โหลดกิจกรรมไม่ได้ ลองรีเฟรชหน้า</Alert>

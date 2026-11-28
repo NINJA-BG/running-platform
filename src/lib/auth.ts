@@ -1,26 +1,17 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { isSupabaseConfigured } from "@/lib/config";
+import { adminAuth } from "@/lib/firebase/admin";
+import { isFirebaseConfigured } from "@/lib/config";
+import { getProfile, getUserDoc, type Actor } from "@/lib/db/users";
+import { membershipsOf } from "@/lib/db/events";
+import type { Profile } from "@/lib/db/types";
 
-export type Profile = {
-  user_id: string;
-  username: string | null;
-  display_name: string;
-  gender: string | null;
-  birth_date: string | null;
-  avatar_url: string | null;
-  bio: string | null;
-  city: string | null;
-  weight_kg: number | null;
-  height_cm: number | null;
-  is_public: boolean;
-  show_on_leaderboard: boolean;
-  trim_route: boolean;
-  allow_follow: boolean;
-};
+export type { Profile };
+export const SESSION_COOKIE = "__session";
+export const SESSION_DAYS = 14;
 
 export type CurrentUser = {
   id: string;
@@ -31,34 +22,37 @@ export type CurrentUser = {
   orgs: { id: string; name: string; status: string; member_role: string }[];
 };
 
-export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  await connection(); // always per-request: depends on the signed-in user
-  if (!isSupabaseConfigured()) return null;
-  const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return null;
-  const [{ data: u }, { data: p }, { data: m }] = await Promise.all([
-    supabase.from("users").select("id,email,role,status").eq("id", auth.user.id).maybeSingle(),
-    supabase.from("user_profiles").select("*").eq("user_id", auth.user.id).maybeSingle(),
-    supabase.from("organizer_members").select("member_role, organizers(id,name,status)").eq("user_id", auth.user.id),
-  ]);
-  if (!u || !p) return null;
-  type MemberRow = { member_role: string; organizers: { id: string; name: string; status: string } | null };
-  return {
-    id: u.id,
-    email: u.email,
-    role: u.role,
-    status: u.status,
-    profile: p as Profile,
-    orgs: ((m ?? []) as unknown as MemberRow[])
-      .filter((r) => r.organizers)
-      .map((r) => ({ ...(r.organizers as { id: string; name: string; status: string }), member_role: r.member_role })),
-  };
+export const verifiedUid = cache(async (): Promise<string | null> => {
+  await connection();
+  if (!isFirebaseConfigured()) return null;
+  const cookie = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!cookie) return null;
+  try {
+    const decoded = await adminAuth().verifySessionCookie(cookie, true);
+    return decoded.uid;
+  } catch {
+    return null;
+  }
 });
+
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  const uid = await verifiedUid();
+  if (!uid) return null;
+  const [u, p, orgs] = await Promise.all([getUserDoc(uid), getProfile(uid), membershipsOf(uid)]);
+  if (!u || !p) return null;
+  return { id: uid, email: u.email, role: u.role, status: u.status, profile: p, orgs };
+});
+
+export const actorOf = (u: CurrentUser): Actor => ({ id: u.id, role: u.role });
+
+export async function getActor(): Promise<Actor | null> {
+  const u = await getCurrentUser();
+  return u && u.status === "active" ? actorOf(u) : null;
+}
 
 export async function requireUser(next = "/app") {
   await connection();
-  if (!isSupabaseConfigured()) redirect("/setup");
+  if (!isFirebaseConfigured()) redirect("/setup");
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
   if (user.status === "suspended") redirect("/suspended");
@@ -76,4 +70,11 @@ export async function requireOrgMember(orgId: string) {
   const org = user.orgs.find((o) => o.id === orgId);
   if (!org && user.role !== "admin") redirect("/org");
   return { user, org };
+}
+
+// For route handlers: returns the actor or null (caller answers 401).
+export async function apiActor(): Promise<Actor | null> {
+  const u = await getCurrentUser();
+  if (!u || u.status !== "active") return null;
+  return actorOf(u);
 }

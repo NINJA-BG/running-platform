@@ -1,17 +1,16 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { requireOrgMember } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { getOrganizer, organizerStats } from "@/lib/db";
 import { StaffShell } from "@/components/staff-shell";
 
 export default async function OrgLayout({ children, params }: { children: React.ReactNode; params: Promise<{ orgId: string }> }) {
   const { orgId } = await params;
-  if (!/^[0-9a-f-]{36}$/.test(orgId)) notFound();
+  if (!/^[0-9a-zA-Z-]{8,64}$/.test(orgId)) notFound();
   const { user, org } = await requireOrgMember(orgId);
-  const supabase = await createClient();
-  const { data: o } = await supabase.from("organizers").select("name,status").eq("id", orgId).maybeSingle();
+  const o = await getOrganizer(orgId);
   if (!o) notFound();
-  const { data: stats } = await supabase.rpc("organizer_stats", { p_org: orgId });
+  const stats = await organizerStats(orgId);
   const path = (await headers()).get("x-pathname") ?? "";
   const base = `/org/${orgId}`;
   const nav = [
@@ -19,7 +18,7 @@ export default async function OrgLayout({ children, params }: { children: React.
     { href: `${base}/events`, label: "กิจกรรม", current: path.startsWith(`${base}/events`) },
     { href: `${base}/team`, label: "ทีมงาน", current: path.startsWith(`${base}/team`) },
   ];
-  const flagged = (stats as { flagged?: number } | null)?.flagged ?? 0;
+  const flagged = stats.flagged;
   if (flagged) nav[0] = { ...nav[0], badge: flagged } as typeof nav[0];
   return (
     <StaffShell title={o.name} subtitle={`Organizer · ${org?.member_role === "owner" ? "เจ้าของ" : user.role === "admin" ? "Admin" : "ทีมงาน"}`} initial={o.name.charAt(0)} nav={nav}

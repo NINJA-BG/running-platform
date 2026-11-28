@@ -1,15 +1,16 @@
+import { requireOrgMember } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { eventRegistrations, eventResults, getEvent, getEventRoutes, listCategories } from "@/lib/db";
 import { StaffHead } from "@/components/staff-shell";
 import { Alert, Badge, Empty } from "@/components/ui";
 import { EventForm } from "@/components/event-form";
 import { BannerUpload } from "@/components/banner-upload";
-import { ResultsTable, resultNames, type ResultRow } from "@/components/results-table";
+import { ResultsTable, resultNames, resultRows } from "@/components/results-table";
 import { ConfirmButton } from "@/components/confirm-button";
 import { addDistance, removeDistance, setEventStatus, updateEvent } from "@/app/actions/org";
 import { EVENT_STATUS_TH, EVENT_STATUS_TONE, RESULT_STATUS_TH } from "@/components/status";
-import { isoToBangkokLocal, km, parsePointHex, thDate } from "@/lib/format";
+import { isoToBangkokLocal, km, thDate } from "@/lib/format";
 
 const NEXT: Record<string, [string, string, string?][]> = {
   draft: [["pending_approval", "ส่งให้ Admin อนุมัติ"]],
@@ -22,20 +23,16 @@ const NEXT: Record<string, [string, string, string?][]> = {
 
 export default async function ManageEvent({ params, searchParams }: { params: Promise<{ orgId: string; id: string }>; searchParams: Promise<{ tab?: string; ok?: string; error?: string; created?: string; q?: string }> }) {
   const { orgId, id } = await params;
+  await requireOrgMember(orgId);
   const sp = await searchParams;
   const tab = sp.tab ?? "details";
-  const supabase = await createClient();
-  const { data: e } = await supabase.from("events").select("*").eq("id", id).eq("organizer_id", orgId).maybeSingle();
-  if (!e) notFound();
+  const e = await getEvent(id);
+  if (!e || e.organizer_id !== orgId) notFound();
   const base = `/org/${orgId}/events/${id}`;
-  const [{ data: cats }, { data: caps }, { data: routes }] = await Promise.all([
-    supabase.from("event_categories").select("id,name").order("sort"),
-    supabase.rpc("event_capacity", { p_event: id }),
-    supabase.from("event_routes").select("distance_id,checkpoints(id)").eq("event_id", id),
-  ]);
-  const dists = (caps ?? []) as { distance_id: string; label: string; distance_m: number; max_participants: number | null; registered: number }[];
-  const routeOf = new Map((routes ?? []).map((r) => [r.distance_id, (r.checkpoints ?? []).length]));
-  const loc = parsePointHex(e.location as string | null);
+  const [cats, routes] = await Promise.all([listCategories(), getEventRoutes(e)]);
+  const dists = e.distances.map((d) => ({ distance_id: d.id, label: d.label, distance_m: d.distance_m, max_participants: d.max_participants, registered: e.dist_counts[d.id] ?? 0 }));
+  const routeOf = new Map(routes.map((r) => [r.distance_id, r.checkpoints.length]));
+  const loc = e.location;
   const tabs = [["details", "รายละเอียด"], ["distances", `ระยะและเส้นทาง (${dists.length})`], ["participants", "ผู้สมัคร"], ["results", "ผลการแข่งขัน"]] as const;
   const editable = ["draft", "pending_approval", "published", "registration_closed", "ongoing"].includes(e.status);
 
@@ -70,9 +67,9 @@ export default async function ManageEvent({ params, searchParams }: { params: Pr
 
       {tab === "details" && (
         <div className="flex flex-col gap-4">
-          <BannerUpload orgId={orgId} eventId={id} url={e.banner_url} />
+          <BannerUpload eventId={id} url={e.banner_url} />
           {editable ? (
-            <EventForm action={updateEvent} orgId={orgId} categories={cats ?? []} isNew={false} locked={e.status !== "draft"}
+            <EventForm action={updateEvent} orgId={orgId} categories={cats} isNew={false} locked={e.status !== "draft"}
               v={{ id, name: e.name, code: e.code, description: e.description, rules: e.rules, category_id: e.category_id, event_type: e.event_type, competition_type: e.competition_type,
                 start_at: isoToBangkokLocal(e.start_at), end_at: isoToBangkokLocal(e.end_at), reg_start_at: isoToBangkokLocal(e.reg_start_at), reg_end_at: isoToBangkokLocal(e.reg_end_at),
                 location_name: e.location_name, lat: loc?.lat ?? null, lng: loc?.lng ?? null, max_participants: e.max_participants }} />
@@ -94,7 +91,7 @@ export default async function ManageEvent({ params, searchParams }: { params: Pr
                     <td className="px-5 py-3 text-right">
                       <Link href={`${base}/route/${d.distance_id}`} className="mr-3 text-royal">{routeOf.has(d.distance_id) ? "แก้เส้นทาง" : "วาดเส้นทาง"}</Link>
                       {Number(d.registered) === 0 && (
-                        <form action={removeDistance} className="inline"><input type="hidden" name="id" value={d.distance_id} /><input type="hidden" name="back" value={`${base}?tab=distances`} /><ConfirmButton message={`ลบระยะ ${d.label}?`} className="text-bad">ลบ</ConfirmButton></form>
+                        <form action={removeDistance} className="inline"><input type="hidden" name="id" value={d.distance_id} /><input type="hidden" name="event_id" value={id} /><input type="hidden" name="back" value={`${base}?tab=distances`} /><ConfirmButton message={`ลบระยะ ${d.label}?`} className="text-bad">ลบ</ConfirmButton></form>
                       )}
                     </td>
                   </tr>
@@ -122,14 +119,12 @@ export default async function ManageEvent({ params, searchParams }: { params: Pr
 }
 
 async function Participants({ eventId, q }: { eventId: string; q?: string }) {
-  const supabase = await createClient();
-  const { data: regs } = await supabase.from("registrations").select("id,reg_no,status,bib_name,created_at,user_id,event_distances(label),race_results(status,distance_m,completed)").eq("event_id", eventId).order("created_at");
-  const ids = [...new Set((regs ?? []).map((r) => r.user_id))];
-  const { data: profs } = ids.length ? await supabase.from("user_profiles").select("user_id,display_name,gender,birth_date").in("user_id", ids) : { data: [] };
-  const pBy = new Map((profs ?? []).map((p) => [p.user_id, p]));
+  const [ev, regs] = await Promise.all([getEvent(eventId), eventRegistrations(eventId)]);
   const term = (q ?? "").trim().toLowerCase();
-  const rows = (regs ?? []).filter((r) => !term || r.reg_no.toLowerCase().includes(term) || (pBy.get(r.user_id)?.display_name ?? "").toLowerCase().includes(term));
-  type RR = { status: string; distance_m: number; completed: boolean };
+  const rows = regs
+    .filter((r) => !term || r.reg_no.toLowerCase().includes(term) || (r.profile?.display_name ?? "").toLowerCase().includes(term))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const label = (id: string) => ev?.distances.find((d) => d.id === id)?.label ?? "";
   return (
     <section className="rounded-2xl border border-line-light bg-white">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-light px-5 py-4">
@@ -142,12 +137,12 @@ async function Participants({ eventId, q }: { eventId: string; q?: string }) {
             <thead className="text-left text-xs text-slate-muted"><tr><th className="px-5 py-2.5 font-medium">เลขสมัคร</th><th className="px-3 py-2.5 font-medium">ชื่อ</th><th className="px-3 py-2.5 font-medium">ระยะ</th><th className="px-3 py-2.5 font-medium">สมัครเมื่อ</th><th className="px-5 py-2.5 font-medium">สถานะ</th></tr></thead>
             <tbody>
               {rows.map((r) => {
-                const res = (Array.isArray(r.race_results) ? r.race_results[0] : r.race_results) as RR | null;
+                const res = r.result;
                 return (
                   <tr key={r.id} className={`border-t border-[#eef1f6] ${r.status === "cancelled" ? "text-slate-muted line-through" : ""}`}>
                     <td className="px-5 py-2.5 font-medium">{r.reg_no}</td>
-                    <td className="px-3 py-2.5">{pBy.get(r.user_id)?.display_name ?? "-"}{r.bib_name ? ` (${r.bib_name})` : ""}</td>
-                    <td className="px-3 py-2.5">{(r.event_distances as unknown as { label: string })?.label}</td>
+                    <td className="px-3 py-2.5">{r.profile?.display_name ?? "-"}{r.bib_name ? ` (${r.bib_name})` : ""}</td>
+                    <td className="px-3 py-2.5">{label(r.distance_id)}</td>
                     <td className="px-3 py-2.5">{thDate(r.created_at)}</td>
                     <td className="px-5 py-2.5">{r.status === "cancelled" ? "ยกเลิก" : res ? `${RESULT_STATUS_TH[res.status]} · ${km(res.distance_m, 1)} กม.${res.completed ? " · ครบ" : ""}` : "ยังไม่ได้วิ่ง"}</td>
                   </tr>
@@ -163,9 +158,9 @@ async function Participants({ eventId, q }: { eventId: string; q?: string }) {
 }
 
 async function Results({ eventId, base }: { eventId: string; base: string }) {
-  const supabase = await createClient();
-  const { data } = await supabase.from("race_results").select("id,user_id,status,flags,distance_m,elapsed_seconds,avg_pace_s,completed,best_session_id,reject_reason,registrations(reg_no,event_distances(label))").eq("event_id", eventId).order("status").order("elapsed_seconds", { nullsFirst: false });
-  const rows = (data ?? []) as unknown as (ResultRow & { user_id: string })[];
+  const order = { pending: 0, rejected: 1, verified: 2 } as Record<string, number>;
+  const raw = (await eventResults(eventId)).sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || (a.elapsed_seconds ?? 1e9) - (b.elapsed_seconds ?? 1e9));
+  const rows = await resultRows(raw);
   const names = await resultNames(rows);
   return (
     <section className="rounded-2xl border border-line-light bg-white">

@@ -23,7 +23,7 @@ function parseGpx(text: string): C[] {
   return pts.map((p) => [Number(p.getAttribute("lon")), Number(p.getAttribute("lat"))] as C).filter((c) => Number.isFinite(c[0]) && Number.isFinite(c[1]));
 }
 
-export function RouteEditor({ distanceId, targetM, initialCoords, initialCheckpoints, back }: { distanceId: string; targetM: number; initialCoords: C[]; initialCheckpoints: Cp[]; back: string }) {
+export function RouteEditor({ eventId, distanceId, targetM, initialCoords, initialCheckpoints, back, center }: { eventId: string; distanceId: string; targetM: number; initialCoords: C[]; initialCheckpoints: Cp[]; back: string; center?: { lat: number; lng: number } | null }) {
   const router = useRouter();
   const [coords, setCoords] = useState<C[]>(initialCoords);
   const [cps, setCps] = useState<Cp[]>(initialCheckpoints);
@@ -45,7 +45,7 @@ export function RouteEditor({ distanceId, targetM, initialCoords, initialCheckpo
     (async () => {
       const mapboxgl = (await import("mapbox-gl")).default;
       mapboxgl.accessToken = config.mapboxToken;
-      m = new mapboxgl.Map({ container: mapEl.current!, style: "mapbox://styles/mapbox/streets-v12", center: initialCoords[0] ?? [100.5418, 13.7308], zoom: 14 });
+      m = new mapboxgl.Map({ container: mapEl.current!, style: "mapbox://styles/mapbox/streets-v12", center: initialCoords[0] ?? (center ? [center.lng, center.lat] : [100.5418, 13.7308]), zoom: 14 });
       map.current = m;
       m.on("load", () => {
         m.addSource("route", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [] } } });
@@ -77,7 +77,7 @@ export function RouteEditor({ distanceId, targetM, initialCoords, initialCheckpo
   async function save() {
     setSaving(true);
     setMsg(null);
-    const r = await saveRoute(distanceId, coords, cps);
+    const r = await saveRoute(eventId, distanceId, coords, cps);
     setSaving(false);
     if (r.error) setMsg({ tone: "bad", text: r.error });
     else { setMsg({ tone: "ok", text: r.ok! }); router.push(back); }

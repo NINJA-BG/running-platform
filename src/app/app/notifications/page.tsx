@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { getPrefs, listNotifications } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
 import { Empty } from "@/components/ui";
 import { PushToggle } from "@/components/push-toggle";
@@ -29,12 +29,8 @@ const TYPES = [
 export default async function Notifications({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab = "list" } = await searchParams;
   const user = await requireUser("/app/notifications");
-  const supabase = await createClient();
-  const [{ data: list }, { data: prefs }] = await Promise.all([
-    supabase.from("notifications").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(60),
-    supabase.from("notification_prefs").select("*").eq("user_id", user.id).maybeSingle(),
-  ]);
-  const unread = (list ?? []).filter((n) => !n.read_at).length;
+  const [list, prefs] = await Promise.all([listNotifications(user.id, 60), getPrefs(user.id)]);
+  const unread = list.filter((n) => !n.read_at).length;
   const Switch = ({ k, on, name }: { k: string; on: boolean; name: string }) => (
     <form action={toggleSetting}>
       <input type="hidden" name="key" value={k} /><input type="hidden" name="value" value={on ? "0" : "1"} /><input type="hidden" name="back" value="/app/notifications?tab=settings" />
@@ -56,14 +52,14 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
             {TYPES.map(([k, n, d]) => (
               <div key={k} className="flex items-center gap-3 border-b border-[#1c2021] py-2.5">
                 <div className="flex-1"><p className="text-sm">{n}</p><p className="text-xs text-muted">{d}</p></div>
-                <Switch k={k} on={Boolean(prefs?.[k as keyof typeof prefs] ?? true)} name={n} />
+                <Switch k={k} on={Boolean(prefs[k as keyof typeof prefs] ?? true)} name={n} />
               </div>
             ))}
             <h2 className="mb-1 mt-4 text-sm font-semibold">รูปแบบการเตือน</h2>
             {([["vibrate", "สั่นเมื่อมีแจ้งเตือน", "Android: สั่นตามประเภทแจ้งเตือน · iPhone สั่นตามการตั้งค่าเครื่อง ระหว่างวิ่งแจ้งบนจออย่างเดียว"], ["quiet_hours", "ช่วงเงียบ 22:00–06:00", "ไม่เด้งเตือนช่วงนี้ ยกเว้นเตือนนัดวิ่งเช้า"]] as const).map(([k, n, d]) => (
               <div key={k} className="flex items-center gap-3 border-b border-[#1c2021] py-2.5">
                 <div className="flex-1"><p className="text-sm">{n}</p><p className="text-xs leading-relaxed text-muted">{d}</p></div>
-                <Switch k={k} on={Boolean(prefs?.[k as keyof typeof prefs] ?? true)} name={n} />
+                <Switch k={k} on={Boolean(prefs[k as keyof typeof prefs] ?? true)} name={n} />
               </div>
             ))}
           </div>
@@ -73,9 +69,9 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
               <span className="text-[13px] text-muted">ยังไม่อ่าน {unread}</span>
               {unread > 0 && <form action={markAllRead}><button className="min-h-11 text-[13px] text-lime">อ่านทั้งหมด</button></form>}
             </div>
-            {(list ?? []).length === 0 ? <Empty title="ยังไม่มีการแจ้งเตือน" /> : (
+            {list.length === 0 ? <Empty title="ยังไม่มีการแจ้งเตือน" /> : (
               <ul className="flex flex-col gap-1.5">
-                {(list ?? []).map((n) => {
+                {list.map((n) => {
                   const [ic, bg, fg] = ICON[n.type] ?? ICON.system;
                   return (
                     <li key={n.id}>

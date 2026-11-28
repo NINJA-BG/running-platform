@@ -1,22 +1,11 @@
 "use client";
 import { useState } from "react";
-import { getBrowserClient } from "@/lib/supabase/client";
+import { deleteUpload, uploadImage } from "@/lib/upload-client";
 import { friendlyError } from "@/lib/errors";
 
 type Photo = { id: string; path: string; url: string };
 
-async function shrink(file: File, max = 1600): Promise<Blob> {
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * scale);
-  c.height = Math.round(bmp.height * scale);
-  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-  return await new Promise((res) => c.toBlob((b) => res(b ?? file), "image/jpeg", 0.85));
-}
-
-export function Photos({ sessionId, userId, initial }: { sessionId: string; userId: string; initial: Photo[] }) {
-  const supabase = getBrowserClient();
+export function Photos({ sessionId, initial }: { sessionId: string; initial: Photo[] }) {
   const [photos, setPhotos] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,13 +16,8 @@ export function Photos({ sessionId, userId, initial }: { sessionId: string; user
     setError(null);
     try {
       for (const f of Array.from(files).slice(0, 4 - photos.length)) {
-        const blob = await shrink(f);
-        const path = `${userId}/${sessionId}/${crypto.randomUUID()}.jpg`;
-        const up = await supabase.storage.from("run-photos").upload(path, blob, { contentType: "image/jpeg" });
-        if (up.error) throw up.error;
-        const { data, error: e } = await supabase.from("run_photos").insert({ session_id: sessionId, user_id: userId, path }).select("id").single();
-        if (e) { await supabase.storage.from("run-photos").remove([path]); throw e; }
-        setPhotos((p) => [...p, { id: data.id, path, url: supabase.storage.from("run-photos").getPublicUrl(path).data.publicUrl }]);
+        const up = await uploadImage("run-photo", f, sessionId);
+        setPhotos((p) => [...p, { id: up.id!, path: up.path!, url: up.url }]);
       }
     } catch (e) {
       setError(friendlyError(e));
@@ -43,9 +27,7 @@ export function Photos({ sessionId, userId, initial }: { sessionId: string; user
   }
 
   async function remove(p: Photo) {
-    const { error: e } = await supabase.from("run_photos").delete().eq("id", p.id);
-    if (e) { setError(friendlyError(e)); return; }
-    await supabase.storage.from("run-photos").remove([p.path]);
+    try { await deleteUpload("run-photo", p.id); } catch (e) { setError(friendlyError(e)); return; }
     setPhotos((x) => x.filter((y) => y.id !== p.id));
   }
 

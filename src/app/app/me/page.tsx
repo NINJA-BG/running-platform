@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { getEvent, myResults, runnerStats, userAchievements, count, col, C } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
 import { Stat } from "@/components/ui";
 import { duration, km, pace, thDate } from "@/lib/format";
@@ -12,32 +12,31 @@ export const metadata = { title: "ฉัน" };
 
 export default async function Me() {
   const user = await requireUser("/app/me");
-  const supabase = await createClient();
   const p = user.profile;
-  const [{ data: stats }, { data: ach }, { data: mine }, { data: certs }, { data: pstats }] = await Promise.all([
-    supabase.rpc("runner_stats"),
-    supabase.from("achievements").select("id,code,name,description,short_label"),
-    supabase.from("user_achievements").select("achievement_id,earned_at").eq("user_id", user.id),
-    supabase.from("race_results").select("id,distance_m,elapsed_seconds,status,completed,events(name,start_at)").eq("user_id", user.id).eq("completed", true).order("updated_at", { ascending: false }),
-    supabase.rpc("profile_stats", { p_user: user.id }),
+  const [s, ach, results, followers, following] = await Promise.all([
+    runnerStats(user.id),
+    userAchievements(user.id),
+    myResults(user.id),
+    count(col(C.follows).where("followee_id", "==", user.id)),
+    count(col(C.follows).where("follower_id", "==", user.id)),
   ]);
-  const s = (stats ?? { events: 0, distance_m: 0, moving_seconds: 0 }) as { events: number; distance_m: number; moving_seconds: number };
-  const ps = (pstats ?? { followers: 0, following: 0 }) as { followers: number; following: number };
-  const earned = new Map((mine ?? []).map((m) => [m.achievement_id, m.earned_at]));
+  const ps = { followers, following };
+  const done = results.filter((r) => r.completed).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const evs = await Promise.all(done.map((r) => getEvent(r.event_id)));
+  const certs = done.flatMap((r, i) => (evs[i] ? [{ id: r.id, distance_m: r.distance_m, elapsed_seconds: r.elapsed_seconds, status: r.status, events: { name: evs[i]!.name, start_at: evs[i]!.start_at } }] : []));
   const switches = [
     ["is_public", "โปรไฟล์สาธารณะ", "ปิดแล้วเฉพาะเพื่อนเห็นหน้าเว็บและการวิ่งของคุณ", p.is_public],
     ["show_on_leaderboard", "แสดงชื่อบน Leaderboard", 'ปิดแล้วจะแสดงเป็น "นักวิ่งไม่ระบุชื่อ"', p.show_on_leaderboard],
     ["trim_route", "ซ่อนช่วงต้นและท้ายเส้นทาง", "ซ่อน 200 ม. แรกและสุดท้ายเมื่อคนอื่นดูเส้นทาง", p.trim_route],
     ["allow_follow", "ให้คนอื่นติดตามได้", "ปิดแล้วจะไม่มีคนติดตามคุณเพิ่ม", p.allow_follow],
   ] as const;
-  type Cert = { id: string; distance_m: number; elapsed_seconds: number | null; status: string; events: { name: string; start_at: string } };
 
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 pb-8">
       <PageHead title="ฉัน" />
       <div className="flex flex-col gap-4 px-5">
         <header className="flex items-center gap-4">
-          <AvatarPicker userId={user.id} url={p.avatar_url} name={p.display_name} />
+          <AvatarPicker url={p.avatar_url} name={p.display_name} />
           <div className="min-w-0">
             <p className="truncate font-display text-2xl font-semibold">{p.display_name}</p>
             <p className="text-[13px] text-muted">{p.username ? `@${p.username}` : "ยังไม่ได้ตั้งชื่อผู้ใช้"} · {user.email}</p>
@@ -63,10 +62,10 @@ export default async function Me() {
         <section className="flex flex-col gap-2">
           <h2 className="font-semibold">Achievement</h2>
           <div className="grid grid-cols-4 gap-2">
-            {(ach ?? []).map((a) => {
-              const got = earned.get(a.id);
+            {ach.map((a) => {
+              const got = a.earned_at;
               return (
-                <div key={a.id} title={`${a.name} · ${got ? `ได้เมื่อ ${thDate(got)}` : a.description}`} className="flex flex-col items-center gap-1.5 rounded-2xl border border-line bg-card px-1 py-2.5 text-center">
+                <div key={a.code} title={`${a.name} · ${got ? `ได้เมื่อ ${thDate(got)}` : a.description}`} className="flex flex-col items-center gap-1.5 rounded-2xl border border-line bg-card px-1 py-2.5 text-center">
                   <span aria-hidden="true" className={`flex size-10 items-center justify-center rounded-full font-display text-[13px] font-bold ${got ? "bg-lime text-ink" : "bg-line text-[#7a827e]"}`}>{a.short_label}</span>
                   <span className={`text-[11px] leading-tight ${got ? "" : "text-muted"}`}>{a.name}</span>
                   <span className="sr-only">{got ? `ได้แล้ว ${thDate(got)}` : `ยังไม่ได้: ${a.description}`}</span>
@@ -78,7 +77,7 @@ export default async function Me() {
 
         <section className="flex flex-col gap-2">
           <h2 className="font-semibold">ใบประกาศ</h2>
-          {((certs ?? []) as unknown as Cert[]).length === 0 ? <p className="text-sm text-muted">จบงานที่ผลผ่านการตรวจแล้ว ใบประกาศจะอยู่ที่นี่</p> : ((certs ?? []) as unknown as Cert[]).map((c) => (
+          {certs.length === 0 ? <p className="text-sm text-muted">จบงานที่ผลผ่านการตรวจแล้ว ใบประกาศจะอยู่ที่นี่</p> : certs.map((c) => (
             <div key={c.id} className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-card px-3.5 py-3">
               <div className="min-w-0"><p className="truncate text-sm font-medium">{c.events.name}</p><p className="text-xs text-muted">{km(c.distance_m)} กม. · {duration(c.elapsed_seconds)} · {c.status === "verified" ? "ผ่านการตรวจ" : c.status === "pending" ? "รอตรวจ" : "ไม่ผ่านการตรวจ"}</p></div>
               {c.status === "verified" ? <Link href={`/app/certificate/${c.id}`} className="shrink-0 rounded-full border border-lime px-3.5 py-2 text-[13px] font-semibold text-lime">เปิด / พิมพ์</Link> : null}

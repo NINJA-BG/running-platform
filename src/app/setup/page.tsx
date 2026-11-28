@@ -1,33 +1,47 @@
 import Link from "next/link";
-import { configChecklist, isSupabaseConfigured } from "@/lib/config";
-import { createClient } from "@/lib/supabase/server";
+import { configChecklist, isFirebaseConfigured } from "@/lib/config";
+import { db, adminAuth, bucket, storageConfigured } from "@/lib/firebase/admin";
 import { connection } from "next/server";
 
 export const metadata = { title: "ตั้งค่าระบบ" };
 
-async function checkDatabase(): Promise<{ ok: boolean; detail: string }> {
-  if (!isSupabaseConfigured()) return { ok: false, detail: "ยังไม่ได้ใส่ Supabase URL และ key จึงยังไม่ได้ลองเชื่อมต่อ" };
+type Check = { name: string; ok: boolean; detail: string };
+
+// Real round trips to Firebase: nothing is reported as connected unless the call succeeded.
+async function checks(): Promise<Check[]> {
+  if (!isFirebaseConfigured()) return [{ name: "Firebase", ok: false, detail: "ยังไม่ได้ใส่ค่า Firebase ครบ จึงยังไม่ได้ลองเชื่อมต่อ" }];
+  const out: Check[] = [];
   try {
-    const supabase = await createClient();
-    const { error } = await supabase.from("event_categories").select("id", { count: "exact", head: true });
-    if (error) {
-      if (/relation .* does not exist|Could not find the table/i.test(error.message)) {
-        return { ok: false, detail: "เชื่อมต่อได้ แต่ยังไม่พบตารางของระบบ: ยังไม่ได้รันไฟล์ใน supabase/migrations" };
-      }
-      return { ok: false, detail: `เชื่อมต่อไม่สำเร็จ: ${error.message}` };
-    }
-    const { error: fnErr } = await supabase.rpc("refresh_event_statuses");
-    if (fnErr) return { ok: false, detail: `พบตารางแล้ว แต่เรียกฟังก์ชันไม่ได้: ${fnErr.message}` };
-    return { ok: true, detail: "เชื่อมต่อฐานข้อมูลสำเร็จ และพบตารางกับฟังก์ชันของระบบครบ" };
+    await db().collection("categories").limit(1).get();
+    out.push({ name: "Firestore", ok: true, detail: "อ่านข้อมูลจาก Firestore ได้" });
   } catch (e) {
-    return { ok: false, detail: `เชื่อมต่อไม่สำเร็จ: ${(e as Error).message}` };
+    const m = (e as Error).message;
+    out.push({ name: "Firestore", ok: false, detail: /NOT_FOUND|database .* does not exist/i.test(m) ? "ยังไม่ได้สร้าง Firestore Database ในโปรเจกต์" : `เชื่อมต่อไม่สำเร็จ: ${m}` });
   }
+  try {
+    await adminAuth().listUsers(1);
+    out.push({ name: "Authentication", ok: true, detail: "Service account ใช้ Firebase Auth ได้" });
+  } catch (e) {
+    out.push({ name: "Authentication", ok: false, detail: `ใช้งานไม่ได้: ${(e as Error).message}` });
+  }
+  if (storageConfigured()) {
+    try {
+      const [exists] = await bucket().exists();
+      out.push({ name: "Storage", ok: exists, detail: exists ? "พบ Storage bucket" : "ไม่พบ bucket: เปิด Storage ใน Firebase console (ต้องใช้แพ็กเกจ Blaze)" });
+    } catch (e) {
+      out.push({ name: "Storage", ok: false, detail: `ใช้งานไม่ได้: ${(e as Error).message}` });
+    }
+  } else {
+    out.push({ name: "Storage", ok: false, detail: "ยังไม่ได้ตั้ง storage bucket · อัปโหลดรูปจะใช้ไม่ได้ ส่วนอื่นใช้ได้ปกติ" });
+  }
+  return out;
 }
 
 export default async function SetupPage() {
   await connection();
   const items = configChecklist();
-  const db = await checkDatabase();
+  const results = await checks();
+  const allOk = results.every((r) => r.ok);
   return (
     <main className="theme-staff min-h-dvh">
       <div className="mx-auto flex max-w-3xl flex-col gap-6 px-5 py-10">
@@ -36,9 +50,11 @@ export default async function SetupPage() {
           <h1 className="mt-2 font-display text-3xl font-semibold text-navy">สถานะการตั้งค่าระบบ</h1>
           <p className="mt-1 text-slate-muted">หน้านี้ตรวจค่าจริงจากเซิร์ฟเวอร์ทุกครั้งที่เปิด ไม่แสดงค่าลับ บอกแค่ว่ามีหรือไม่มี วิธีตั้งค่าทีละขั้นอยู่ในไฟล์ SETUP.md ของโปรเจกต์</p>
         </div>
-        <section className={`rounded-2xl border p-5 ${db.ok ? "border-[#86efac] bg-[#f0fdf4]" : "border-[#fcd34d] bg-[#fffbeb]"}`}>
-          <h2 className="font-semibold">{db.ok ? "ฐานข้อมูล: เชื่อมต่อแล้ว" : "ฐานข้อมูล: ยังใช้งานไม่ได้"}</h2>
-          <p className="mt-1 text-sm">{db.detail}</p>
+        <section className={`flex flex-col gap-2 rounded-2xl border p-5 ${allOk ? "border-[#86efac] bg-[#f0fdf4]" : "border-[#fcd34d] bg-[#fffbeb]"}`}>
+          <h2 className="font-semibold">{allOk ? "Firebase: เชื่อมต่อครบแล้ว" : "Firebase: ยังใช้งานไม่ครบ"}</h2>
+          {results.map((r) => (
+            <p key={r.name} className="text-sm"><b className={r.ok ? "text-ok" : "text-bad"}>{r.ok ? "✓" : "✗"} {r.name}</b> · {r.detail}</p>
+          ))}
         </section>
         <section className="overflow-hidden rounded-2xl border border-line-light bg-white">
           <table className="w-full text-sm">

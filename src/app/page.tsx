@@ -2,28 +2,26 @@ import Link from "next/link";
 import { PublicHeader } from "@/components/public-header";
 import { EventCard, type EventCardData } from "@/components/event-card";
 import { LinkButton, Alert, Empty } from "@/components/ui";
-import { isSupabaseConfigured } from "@/lib/config";
-import { createClient } from "@/lib/supabase/server";
+import { isFirebaseConfigured } from "@/lib/config";
+import { listPublicEvents } from "@/lib/db";
 
 export default async function Home() {
   let events: EventCardData[] = [];
   let loadError = false;
-  if (isSupabaseConfigured()) {
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("events")
-      .select("id,name,event_type,competition_type,status,start_at,end_at,reg_end_at,banner_url,location_name,event_distances(label)")
-      .in("status", ["published", "ongoing", "registration_closed"])
-      .order("start_at")
-      .limit(6);
-    events = (data ?? []) as EventCardData[];
-    loadError = Boolean(error);
+  if (isFirebaseConfigured()) {
+    try {
+      const rows = (await listPublicEvents()).slice(0, 6);
+      events = rows.map((e) => ({ ...e, event_distances: e.distances.map((d) => ({ label: d.label })) })) as unknown as EventCardData[];
+    } catch (err) {
+      console.error(err);
+      loadError = true;
+    }
   }
   return (
     <div className="theme-runner min-h-dvh">
       <PublicHeader />
       <main className="mx-auto flex max-w-5xl flex-col gap-10 px-5 py-10">
-        {!isSupabaseConfigured() && (
+        {!isFirebaseConfigured() && (
           <Alert tone="warn">ระบบยังไม่ได้เชื่อมต่อฐานข้อมูล <Link href="/setup" className="font-semibold underline">ดูสิ่งที่ต้องตั้งค่า</Link></Alert>
         )}
         <section className="flex flex-col gap-4">

@@ -1,14 +1,34 @@
 // Central place to read configuration. Nothing here pretends a service is connected when it is not.
 export const config = {
-  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
-  supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
+  firebase: {
+    apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY ?? "",
+    authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN ?? "",
+    projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ?? "",
+    storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET ?? "",
+    messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ?? "",
+    appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID ?? "",
+  },
+  vapidKey: process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY ?? "",
   mapboxToken: process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? "",
-  vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "",
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "",
 };
 
-export function isSupabaseConfigured() {
-  return Boolean(config.supabaseUrl && config.supabaseAnonKey);
+// Public (browser) side is configured.
+export function isFirebaseClientConfigured() {
+  const f = config.firebase;
+  return Boolean(f.apiKey && f.authDomain && f.projectId && f.appId);
+}
+
+// Server side has a service account too. Only meaningful on the server.
+export function isFirebaseConfigured() {
+  return isFirebaseClientConfigured() && hasServiceAccount();
+}
+
+export function hasServiceAccount() {
+  return Boolean(
+    process.env.FIREBASE_SERVICE_ACCOUNT ||
+      (process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY),
+  );
 }
 
 export type ConfigItem = { key: string; label: string; required: boolean; present: boolean; where: string; purpose: string };
@@ -16,14 +36,18 @@ export type ConfigItem = { key: string; label: string; required: boolean; presen
 // Server-only: lists every setting and whether it is present (never the value).
 export function configChecklist(): ConfigItem[] {
   const has = (k: string) => Boolean(process.env[k]);
+  const sa = hasServiceAccount();
   return [
-    { key: "NEXT_PUBLIC_SUPABASE_URL", label: "Supabase URL", required: true, present: has("NEXT_PUBLIC_SUPABASE_URL"), where: "Supabase › Project Settings › API", purpose: "ฐานข้อมูลและระบบสมาชิก" },
-    { key: "NEXT_PUBLIC_SUPABASE_ANON_KEY", label: "Supabase anon / publishable key", required: true, present: has("NEXT_PUBLIC_SUPABASE_ANON_KEY"), where: "Supabase › Project Settings › API", purpose: "ให้เว็บเรียกฐานข้อมูลผ่าน RLS" },
-    { key: "SUPABASE_SERVICE_ROLE_KEY", label: "Supabase service role key", required: false, present: has("SUPABASE_SERVICE_ROLE_KEY"), where: "Supabase › Project Settings › API (เก็บเป็นความลับ)", purpose: "ส่งแจ้งเตือนเด้ง (Push) จากฝั่ง Server" },
+    { key: "NEXT_PUBLIC_FIREBASE_API_KEY", label: "Firebase API key", required: true, present: has("NEXT_PUBLIC_FIREBASE_API_KEY"), where: "Firebase console › Project settings › General › Your apps (Web)", purpose: "ให้หน้าเว็บเชื่อมกับ Firebase Auth" },
+    { key: "NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN", label: "Auth domain", required: true, present: has("NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN"), where: "ที่เดียวกัน (authDomain)", purpose: "ระบบเข้าสู่ระบบ" },
+    { key: "NEXT_PUBLIC_FIREBASE_PROJECT_ID", label: "Project ID", required: true, present: has("NEXT_PUBLIC_FIREBASE_PROJECT_ID"), where: "ที่เดียวกัน (projectId)", purpose: "ระบุโปรเจกต์" },
+    { key: "NEXT_PUBLIC_FIREBASE_APP_ID", label: "App ID", required: true, present: has("NEXT_PUBLIC_FIREBASE_APP_ID"), where: "ที่เดียวกัน (appId)", purpose: "ระบุเว็บแอป" },
+    { key: "NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET", label: "Storage bucket", required: false, present: has("NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET"), where: "ที่เดียวกัน (storageBucket) · ต้องเปิด Storage ซึ่งใช้แพ็กเกจ Blaze", purpose: "รูปโปรไฟล์ รูปแบนเนอร์ รูปประกอบการวิ่ง" },
+    { key: "NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID", label: "Messaging sender ID", required: false, present: has("NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID"), where: "ที่เดียวกัน (messagingSenderId)", purpose: "แจ้งเตือนเด้ง (FCM)" },
+    { key: "FIREBASE_SERVICE_ACCOUNT", label: "Service account (JSON หรือ base64)", required: true, present: sa, where: "Project settings › Service accounts › Generate new private key (เก็บเป็นความลับ) · หรือใช้ FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY", purpose: "ให้เซิร์ฟเวอร์อ่าน/เขียน Firestore ตรวจ GPS และส่งแจ้งเตือน" },
+    { key: "NEXT_PUBLIC_FIREBASE_VAPID_KEY", label: "Web Push certificate (VAPID key)", required: false, present: has("NEXT_PUBLIC_FIREBASE_VAPID_KEY"), where: "Project settings › Cloud Messaging › Web Push certificates › Generate key pair", purpose: "สมัครรับแจ้งเตือนเด้งบนมือถือ" },
+    { key: "CRON_SECRET", label: "Cron secret", required: false, present: has("CRON_SECRET"), where: "ตั้งเองเป็นข้อความสุ่มยาว ๆ", purpose: "กันคนอื่นเรียก /api/cron (เตือนนัดวิ่ง, ใกล้ปิดส่งผล, อัปเดตสถานะงาน)" },
     { key: "NEXT_PUBLIC_MAPBOX_TOKEN", label: "Mapbox public token", required: false, present: has("NEXT_PUBLIC_MAPBOX_TOKEN"), where: "account.mapbox.com › Tokens", purpose: "แผนที่และการวาดเส้นทาง (ไม่มีจะแสดงเส้นทางแบบเส้นอย่างเดียว)" },
-    { key: "NEXT_PUBLIC_VAPID_PUBLIC_KEY", label: "VAPID public key", required: false, present: has("NEXT_PUBLIC_VAPID_PUBLIC_KEY"), where: "สร้างด้วย npx web-push generate-vapid-keys", purpose: "สมัครรับแจ้งเตือนเด้งบนมือถือ" },
-    { key: "VAPID_PRIVATE_KEY", label: "VAPID private key", required: false, present: has("VAPID_PRIVATE_KEY"), where: "สร้างคู่กับ public key (เก็บเป็นความลับ)", purpose: "เซ็นข้อความแจ้งเตือนเด้ง" },
-    { key: "PUSH_DISPATCH_SECRET", label: "Push dispatch secret", required: false, present: has("PUSH_DISPATCH_SECRET"), where: "ตั้งเองเป็นข้อความสุ่มยาว ๆ", purpose: "กันคนอื่นเรียก /api/push/dispatch" },
-    { key: "NEXT_PUBLIC_SITE_URL", label: "Site URL", required: false, present: has("NEXT_PUBLIC_SITE_URL"), where: "URL ที่ deploy เช่น https://run.example.com", purpose: "ลิงก์ในอีเมลยืนยันและลิงก์แชร์" },
+    { key: "NEXT_PUBLIC_SITE_URL", label: "Site URL", required: false, present: has("NEXT_PUBLIC_SITE_URL"), where: "URL ที่ deploy เช่น https://run.example.com", purpose: "ลิงก์แชร์และลิงก์ในการแจ้งเตือน" },
   ];
 }

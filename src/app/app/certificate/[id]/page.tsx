@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { C, getDoc, getEvent, getOrganizer, getRegistration, leaderboard, type RaceResult } from "@/lib/db";
 import { duration, km, pace, thDate } from "@/lib/format";
 import { PrintButton } from "./print-button";
 
@@ -9,13 +9,15 @@ export const metadata = { title: "ใบประกาศ" };
 export default async function Certificate({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await requireUser(`/app/certificate/${id}`);
-  const supabase = await createClient();
-  const { data: r } = await supabase.from("race_results").select("*, events(name,start_at,competition_type,organizers(name)), registrations(reg_no,event_distances(label))").eq("id", id).maybeSingle();
+  const r = await getDoc<RaceResult>(C.results, id);
   if (!r || r.user_id !== user.id || r.status !== "verified" || !r.completed) notFound();
-  const ev = r.events as unknown as { name: string; start_at: string; competition_type: string; organizers: { name: string } };
-  const reg = r.registrations as unknown as { reg_no: string; event_distances: { label: string } };
-  const { data: lb } = await supabase.rpc("get_leaderboard", { p_event: r.event_id });
-  const rank = ((lb ?? []) as { user_id: string; rank: number }[]).find((x) => x.user_id === user.id)?.rank;
+  const [e, regDoc] = await Promise.all([getEvent(r.event_id), getRegistration(r.registration_id)]);
+  if (!e || !regDoc) notFound();
+  const org = await getOrganizer(e.organizer_id);
+  const ev = { name: e.name, start_at: e.start_at, competition_type: e.competition_type, organizers: { name: org?.name ?? "" } };
+  const reg = { reg_no: regDoc.reg_no, event_distances: { label: e.distances.find((d) => d.id === r.distance_id)?.label ?? "" } };
+  const lb = await leaderboard({ id: user.id, role: user.role }, r.event_id);
+  const rank = lb.find((x) => x.user_id === user.id)?.rank;
   return (
     <main className="flex min-h-dvh flex-col items-center gap-4 bg-[#e9ece8] px-4 py-8 print:bg-white print:p-0">
       <article className="flex aspect-[1.414] w-full max-w-3xl flex-col justify-between rounded-2xl border-[10px] border-ink bg-paper p-8 text-ink print:rounded-none sm:p-12">

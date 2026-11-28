@@ -31,20 +31,25 @@ const MESSAGES: Record<string, string> = {
   NOT_FRIENDS: "ชวนได้เฉพาะคนที่ติดตามกันทั้งสองฝ่าย",
   FOLLOW_NOT_ALLOWED: "ผู้ใช้นี้ปิดการติดตามไว้",
   CANNOT_CHANGE_OWN_ROLE: "เปลี่ยนสิทธิ์ของตัวเองไม่ได้",
+  USERNAME_TAKEN: "ชื่อผู้ใช้นี้มีคนใช้แล้ว",
+  SLUG_TAKEN: "ชื่อย่อนี้มีคนใช้แล้ว",
+  CODE_TAKEN: "รหัสกิจกรรมนี้มีคนใช้แล้ว",
+  DISTANCE_IN_USE: "ระยะนี้มีผู้สมัครแล้ว ลบไม่ได้",
+  TOO_MANY_PHOTOS: "แนบรูปได้สูงสุด 4 รูปต่อการวิ่ง",
+  STORAGE_NOT_CONFIGURED: "ระบบยังไม่ได้เปิดที่เก็บรูป (Firebase Storage) แจ้งผู้ดูแลระบบ",
+  BAD_FILE_TYPE: "รองรับเฉพาะรูป JPG PNG หรือ WebP",
+  FILE_TOO_LARGE: "รูปใหญ่เกินไป",
+  TRY_AGAIN: "ระบบไม่ว่างชั่วคราว ลองใหม่อีกครั้ง",
+  NOT_CONFIGURED: "ระบบยังไม่ได้เชื่อมต่อ Firebase",
+  SERVER_ERROR: "เซิร์ฟเวอร์ขัดข้อง ลองใหม่อีกครั้ง",
+  BAD_REQUEST: "ข้อมูลที่ส่งไม่ถูกต้อง",
 };
 
 export function friendlyError(err: unknown): string {
   const raw = typeof err === "string" ? err : (err as { message?: string })?.message ?? "";
-  const code = Object.keys(MESSAGES).find((k) => raw.includes(k));
+  // Exact code first, then the longest code contained in the text (so USER_NOT_FOUND beats NOT_FOUND).
+  const code = MESSAGES[raw] ? raw : Object.keys(MESSAGES).filter((k) => raw.includes(k)).sort((a, b) => b.length - a.length)[0];
   if (code) return MESSAGES[code];
-  if (/duplicate key.*slug/i.test(raw)) return "ชื่อย่อนี้มีคนใช้แล้ว";
-  if (/duplicate key.*code/i.test(raw)) return "รหัสกิจกรรมนี้มีคนใช้แล้ว";
-  if (/duplicate key.*username/i.test(raw)) return "ชื่อผู้ใช้นี้มีคนใช้แล้ว";
-  if (/row-level security|permission denied/i.test(raw)) return "คุณไม่มีสิทธิ์ทำรายการนี้";
   if (/Failed to fetch|NetworkError|fetch failed/i.test(raw)) return "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่";
-  if (/Invalid login credentials/i.test(raw)) return "อีเมลหรือรหัสผ่านไม่ถูกต้อง";
-  if (/Email not confirmed/i.test(raw)) return "กรุณายืนยันอีเมลจากลิงก์ที่ส่งไปก่อน";
-  if (/User already registered/i.test(raw)) return "อีเมลนี้สมัครไว้แล้ว ลองเข้าสู่ระบบ";
-  if (/Password should be/i.test(raw)) return "รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร";
   return "เกิดข้อผิดพลาด ลองใหม่อีกครั้ง";
 }

@@ -1,13 +1,11 @@
 import { headers } from "next/headers";
 import { requireAdmin } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { adminStats } from "@/lib/db";
 import { StaffShell } from "@/components/staff-shell";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdmin();
-  const supabase = await createClient();
-  const { data } = await supabase.rpc("admin_stats");
-  const s = (data ?? {}) as Record<string, number>;
+  const s = await adminStats();
   const path = (await headers()).get("x-pathname") ?? "";
   const nav = [
     { href: "/admin", label: "ภาพรวมระบบ", current: path === "/admin" },

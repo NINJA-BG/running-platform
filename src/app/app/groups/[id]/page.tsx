@@ -1,8 +1,8 @@
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { getGroup, groupSummary, isGroupMember } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
 import { Alert, Avatar } from "@/components/ui";
 import { duration, km, pace, thDate } from "@/lib/format";
@@ -14,12 +14,11 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const { id } = await params;
   const { created, sort = "time" } = await searchParams;
   const user = await requireUser(`/app/groups/${id}`);
-  const supabase = await createClient();
-  const { data: g } = await supabase.from("group_runs").select("*").eq("id", id).maybeSingle();
+  const g = await getGroup(id);
   if (!g) notFound();
-  const { data: rows } = await supabase.rpc("group_summary", { p_group: id });
-  type Row = { user_id: string; display_name: string; avatar_url: string | null; session_id: string | null; distance_m: number; moving_seconds: number; finished: boolean };
-  const members = (rows ?? []) as Row[];
+  // Only members see the group; others join through the invite link.
+  if (!(await isGroupMember(user.id, id))) redirect(`/g/${g.code}`);
+  const members = await groupSummary(id);
   const finished = members.filter((m) => m.finished);
   const target = g.target_m ? g.target_m * 0.98 : 0;
   const ranked = [...finished].sort((a, b) => {

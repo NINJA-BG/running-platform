@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { get, set, del } from "idb-keyval";
-import { getBrowserClient } from "@/lib/supabase/client";
 import { judgePoint, liveStats, recentPace, signalLevel, MIN_INTERVAL_MS, type GpsPoint, type SignalLevel } from "@/lib/gps";
 import { duration, pace } from "@/lib/format";
 import { friendlyError } from "@/lib/errors";
@@ -13,9 +12,20 @@ type Phase = "idle" | "starting" | "running" | "paused" | "finishing" | "done";
 const qKey = (s: string) => `gps-q:${s}`;
 const metaKey = (s: string) => `gps-meta:${s}`;
 
+// Calls the run API. Returns { data } or { error: CODE } (network errors included).
+async function api<T>(path: string, body: unknown): Promise<{ data?: T; error?: string }> {
+  try {
+    const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+    const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok || json.error) return { error: json.error ?? `HTTP_${res.status}` };
+    return { data: json };
+  } catch {
+    return { error: "Failed to fetch" };
+  }
+}
+
 export function RunTracker({ ctx, alerts }: { ctx: RunContext; alerts: { km: boolean; vibrate: boolean; goal: boolean } }) {
   const router = useRouter();
-  const supabase = getBrowserClient();
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -106,9 +116,9 @@ export function RunTracker({ ctx, alerts }: { ctx: RunContext; alerts: { km: boo
       while (queue.length > 0) {
         if (!navigator.onLine) return false;
         const batch = queue.slice(0, 200);
-        const { error: err } = await supabase.rpc("ingest_gps_batch", { p_session: sid, p_points: batch });
+        const { error: err } = await api(`/api/runs/${sid}/points`, { points: batch });
         if (err) {
-          if (/SESSION_CLOSED|SESSION_NOT_FOUND/.test(err.message)) { await del(qKey(sid)); setQueued(0); return true; }
+          if (/SESSION_CLOSED|SESSION_NOT_FOUND/.test(err)) { await del(qKey(sid)); setQueued(0); return true; }
           return false;
         }
         const sent = new Set(batch.map((p) => p.seq));
@@ -122,12 +132,12 @@ export function RunTracker({ ctx, alerts }: { ctx: RunContext; alerts: { km: boo
     } finally {
       flushing.current = false;
     }
-  }, [supabase]);
+  }, []);
 
   // periodic upload
   useEffect(() => {
     if (!sessionId || (phase !== "running" && phase !== "paused")) return;
-    const t = window.setInterval(() => { flush(sessionId); persistMeta(sessionId); }, 10000);
+    const t = window.setInterval(() => { flush(sessionId); persistMeta(sessionId); }, 20000);
     const onOnline = () => flush(sessionId, true);
     window.addEventListener("online", onOnline);
     return () => { window.clearInterval(t); window.removeEventListener("online", onOnline); };
@@ -188,15 +198,14 @@ export function RunTracker({ ctx, alerts }: { ctx: RunContext; alerts: { km: boo
       setPhase("idle");
       return;
     }
-    const { data, error: err } = await supabase.rpc("start_session", {
-      p_registration: ctx.kind === "registration" ? ctx.id : null,
-      p_group: ctx.kind === "group" ? ctx.id : null,
-      p_client: navigator.userAgent.slice(0, 200),
+    const { data: row, error: err } = await api<{ id: string; distance_m: number; last_seq: number; status: string }>("/api/runs", {
+      registration: ctx.kind === "registration" ? ctx.id : null,
+      group: ctx.kind === "group" ? ctx.id : null,
+      client: navigator.userAgent.slice(0, 200),
     });
-    if (err || !data) { setError(friendlyError(err)); setPhase("idle"); return; }
-    const sid = data as string;
+    if (err || !row) { setError(friendlyError(err)); setPhase("idle"); return; }
+    const sid = row.id;
     const meta = (await get(metaKey(sid))) as { seq: number; seg: number; accumulatedMs: number } | undefined;
-    const { data: row } = await supabase.from("running_sessions").select("distance_m,last_seq,status").eq("id", sid).maybeSingle();
     seq.current = Math.max(meta?.seq ?? 0, row?.last_seq ?? 0);
     seg.current = (meta?.seg ?? 0) + (meta ? 1 : 0) || 1;
     accumulatedMs.current = meta?.accumulatedMs ?? 0;
@@ -209,7 +218,7 @@ export function RunTracker({ ctx, alerts }: { ctx: RunContext; alerts: { km: boo
     setActiveMs(accumulatedMs.current);
     phaseRef.current = "running";
     setPhase("running");
-    if (row?.status === "paused") await supabase.rpc("set_session_paused", { p_session: sid, p_paused: false });
+    if (row.status === "paused") await api(`/api/runs/${sid}/pause`, { paused: false });
     startWatch();
     acquireWakeLock();
     persistMeta(sid);
@@ -224,7 +233,7 @@ export function RunTracker({ ctx, alerts }: { ctx: RunContext; alerts: { km: boo
     setPhase("paused");
     wakeLock.current?.release().catch(() => {});
     await persistMeta(sessionId);
-    supabase.rpc("set_session_paused", { p_session: sessionId, p_paused: true });
+    api(`/api/runs/${sessionId}/pause`, { paused: true });
     flush(sessionId, true);
   }
 
@@ -237,7 +246,7 @@ export function RunTracker({ ctx, alerts }: { ctx: RunContext; alerts: { km: boo
     setPhase("running");
     acquireWakeLock();
     await persistMeta(sessionId);
-    supabase.rpc("set_session_paused", { p_session: sessionId, p_paused: false });
+    api(`/api/runs/${sessionId}/pause`, { paused: false });
   }
 
   async function finish() {
@@ -254,7 +263,7 @@ export function RunTracker({ ctx, alerts }: { ctx: RunContext; alerts: { km: boo
       setPhase("paused");
       return;
     }
-    const { error: err } = await supabase.rpc("finish_session", { p_session: sessionId });
+    const { error: err } = await api(`/api/runs/${sessionId}/finish`, {});
     if (err) { setError(friendlyError(err)); setPhase("paused"); return; }
     if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
     watchId.current = null;

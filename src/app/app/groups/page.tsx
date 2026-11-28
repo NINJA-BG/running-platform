@@ -1,7 +1,7 @@
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { myGroups } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
 import { isoToBangkokLocal, km, thDate } from "@/lib/format";
 import { CreateGroupForm } from "./create-form";
@@ -12,10 +12,7 @@ export const metadata = { title: "วิ่งกลุ่ม" };
 export default async function Groups({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab = "list" } = await searchParams;
   const user = await requireUser("/app/groups");
-  const supabase = await createClient();
-  const { data } = await supabase.from("group_run_members").select("group_runs(id,name,start_at,target_m,code)").eq("user_id", user.id);
-  type G = { group_runs: { id: string; name: string; start_at: string; target_m: number | null; code: string } };
-  const groups = ((data ?? []) as unknown as G[]).map((x) => x.group_runs).sort((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at));
+  const groups = await myGroups(user.id);
   const tomorrow6 = isoToBangkokLocal(new Date(Math.ceil((nowMs() + 7 * 3600e3) / 86400e3) * 86400e3 - 7 * 3600e3 + 6 * 3600e3).toISOString());
   const tabs = [["list", "กลุ่มของฉัน"], ["create", "สร้างกลุ่ม"], ["join", "เข้าร่วมด้วยรหัส"]] as const;
   return (

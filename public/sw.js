@@ -2,24 +2,32 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
+// Push arrives from Firebase Cloud Messaging as a data-only message:
+// { data: { title, body, url, tag, vibrate: "[200,100,200]" }, from, fcmMessageId, ... }
 self.addEventListener("push", (event) => {
-  let data = {};
+  let raw = {};
   try {
-    data = event.data ? event.data.json() : {};
+    raw = event.data ? event.data.json() : {};
   } catch {
-    data = { title: "Running Platform", body: event.data ? event.data.text() : "" };
+    raw = { title: "Running Platform", body: event.data ? event.data.text() : "" };
+  }
+  const d = raw.data && typeof raw.data === "object" ? raw.data : raw.notification && typeof raw.notification === "object" ? raw.notification : raw;
+  let vibrate = d.vibrate;
+  if (typeof vibrate === "string") {
+    try { vibrate = JSON.parse(vibrate); } catch { vibrate = undefined; }
   }
   const options = {
-    body: data.body || "",
+    body: d.body || "",
     icon: "/icons/icon-192.png",
     badge: "/icons/badge-96.png",
-    tag: data.tag || undefined,
-    renotify: Boolean(data.tag),
-    data: { url: data.url || "/app/notifications" },
-    // Android honours this; iOS uses the phone's own sound/vibration settings.
-    vibrate: data.vibrate || [200, 100, 200],
+    tag: d.tag || undefined,
+    renotify: Boolean(d.tag),
+    data: { url: d.url || (raw.fcmOptions && raw.fcmOptions.link) || "/app/notifications" },
+    // Android honours this; iOS uses the phone's own sound/vibration settings. Empty = no vibration (user turned it off).
+    vibrate: Array.isArray(vibrate) ? vibrate : [200, 100, 200],
+    silent: Array.isArray(vibrate) && vibrate.length === 0 ? false : undefined,
   };
-  event.waitUntil(self.registration.showNotification(data.title || "Running Platform", options));
+  event.waitUntil(self.registration.showNotification(d.title || "Running Platform", options));
 });
 
 self.addEventListener("notificationclick", (event) => {

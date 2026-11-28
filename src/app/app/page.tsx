@@ -1,32 +1,28 @@
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { ACTIVE_STATUSES, activeSession, myRegistrations, mySessions, runnerStats, unreadCount } from "@/lib/db";
 import { Avatar, Card, Empty } from "@/components/ui";
 import { InstallBanner } from "@/components/install-banner";
 import { duration, km, pace, thDate } from "@/lib/format";
 
 export const metadata = { title: "หน้าหลัก" };
 
-type Stats = { events: number; sessions: number; distance_m: number; moving_seconds: number; week_distance_m: number; prev4_week_avg_m: number; week_days: number[] };
-type Reg = { id: string; reg_no: string; events: { id: string; name: string; event_type: string; competition_type: string; status: string; start_at: string; end_at: string } ; event_distances: { label: string; distance_m: number }; race_results: { distance_m: number; completed: boolean }[] | { distance_m: number; completed: boolean } | null };
-
 export default async function RunnerHome() {
   const user = await requireUser();
-  const supabase = await createClient();
-  const [{ data: statsRaw }, { data: regs }, { data: last }, { count: unread }, { data: active }] = await Promise.all([
-    supabase.rpc("runner_stats"),
-    supabase.from("registrations").select("id,reg_no,events!inner(id,name,event_type,competition_type,status,start_at,end_at),event_distances(label,distance_m),race_results(distance_m,completed)")
-      .eq("user_id", user.id).eq("status", "registered").in("events.status", ["published", "registration_closed", "ongoing"]).limit(5),
-    supabase.from("running_sessions").select("id,started_at,distance_m,moving_seconds").eq("user_id", user.id).eq("status", "finished").order("started_at", { ascending: false }).limit(1).maybeSingle(),
-    supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null),
-    supabase.from("running_sessions").select("id,registration_id,group_id").eq("user_id", user.id).in("status", ["active", "paused"]).maybeSingle(),
+  const [stats, regs, sessions, unread, active] = await Promise.all([
+    runnerStats(user.id),
+    myRegistrations(user.id),
+    mySessions(user.id, 1),
+    unreadCount(user.id),
+    activeSession(user.id),
   ]);
-  const stats = (statsRaw ?? { events: 0, sessions: 0, distance_m: 0, moving_seconds: 0, week_distance_m: 0, prev4_week_avg_m: 0, week_days: [0, 0, 0, 0, 0, 0, 0] }) as Stats;
+  const last = sessions[0] ?? null;
+  const list = regs.filter((r) => r.status === "registered" && ACTIVE_STATUSES.includes(r.event.status) && r.distance).slice(0, 5)
+    .map((r) => ({ id: r.id, reg_no: r.reg_no, events: r.event, event_distances: r.distance!, race_results: r.result }));
   const days = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
   const maxDay = Math.max(...stats.week_days.map(Number), 1);
   const today = (new Date(nowMs() + 7 * 3600e3).getUTCDay() + 6) % 7;
-  const list = (regs ?? []) as unknown as Reg[];
   const resumeHref = active ? `/app/run?${active.registration_id ? `registration=${active.registration_id}` : active.group_id ? `group=${active.group_id}` : "free=1"}` : null;
   const runnable = list.find((r) => r.events.status !== "published" || Date.parse(r.events.start_at) <= nowMs());
 
@@ -95,7 +91,7 @@ export default async function RunnerHome() {
         {list.length === 0 ? (
           <Empty title="ยังไม่ได้สมัครงาน"><Link href="/events" className="text-lime">ดูกิจกรรมที่เปิดรับ</Link></Empty>
         ) : list.map((r) => {
-          const res = Array.isArray(r.race_results) ? r.race_results[0] : r.race_results;
+          const res = r.race_results;
           const done = Number(res?.distance_m ?? 0);
           const pct = Math.min(100, Math.round((done / r.event_distances.distance_m) * 100));
           return (

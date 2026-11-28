@@ -29,6 +29,7 @@ describe("format", () => {
 
 describe("friendlyError", () => {
   it("maps database error codes to Thai", () => expect(friendlyError({ message: "EVENT_FULL" })).toBe("กิจกรรมนี้เต็มแล้ว"));
-  it("maps auth errors", () => expect(friendlyError({ message: "Invalid login credentials" })).toBe("อีเมลหรือรหัสผ่านไม่ถูกต้อง"));
+  it("prefers the most specific code", () => expect(friendlyError({ message: "USER_NOT_FOUND" })).toBe("ไม่พบผู้ใช้อีเมลนี้ ให้เขาสมัครสมาชิกก่อน"));
+  it("maps network failures", () => expect(friendlyError("Failed to fetch")).toBe("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"));
   it("never leaks raw messages", () => expect(friendlyError({ message: "syntax error at or near select" })).toBe("เกิดข้อผิดพลาด ลองใหม่อีกครั้ง"));
 });

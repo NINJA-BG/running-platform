@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { followLists, myAppointments, myGroups, myRegistrations } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
 import { bangkokDateKey, km, thTime } from "@/lib/format";
 import { NewAppointment } from "./new-appointment";
@@ -15,7 +15,6 @@ const MONTHS = ["มกราคม", "กุมภาพันธ์", "มี�
 export default async function Calendar({ searchParams }: { searchParams: Promise<{ m?: string; d?: string; new?: string }> }) {
   const sp = await searchParams;
   const user = await requireUser("/app/calendar");
-  const supabase = await createClient();
   const today = bangkokDateKey(new Date());
   const month = /^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m! : today.slice(0, 7);
   const sel = /^\d{4}-\d{2}-\d{2}$/.test(sp.d ?? "") ? sp.d! : month === today.slice(0, 7) ? today : `${month}-01`;
@@ -23,44 +22,32 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
   const from = new Date(Date.UTC(y, mo - 1, 1) - 7 * 3600e3).toISOString();
   const to = new Date(Date.UTC(y, mo, 1) - 7 * 3600e3).toISOString();
 
-  const [{ data: own }, { data: invites }, { data: regs }, { data: groups }, { data: friends }] = await Promise.all([
-    supabase.from("run_appointments").select("id,title,start_at,location,target_m,visibility,appointment_invites(status,user_id)").eq("owner_id", user.id).gte("start_at", from).lt("start_at", to),
-    supabase.from("appointment_invites").select("status,run_appointments!inner(id,title,start_at,location,target_m,owner_id)").eq("user_id", user.id).gte("run_appointments.start_at", from).lt("run_appointments.start_at", to),
-    supabase.from("registrations").select("id,events!inner(id,name,start_at,end_at,event_type),event_distances(label)").eq("user_id", user.id).eq("status", "registered").gte("events.end_at", from).lt("events.start_at", to),
-    supabase.from("group_run_members").select("group_runs!inner(id,name,start_at,meeting_point,target_m)").eq("user_id", user.id).gte("group_runs.start_at", from).lt("group_runs.start_at", to),
-    supabase.from("follows").select("followee_id").eq("follower_id", user.id),
+  const [appts, regsAll, groupsAll, fl] = await Promise.all([
+    myAppointments(user.id, from, to), myRegistrations(user.id), myGroups(user.id), followLists(user.id),
   ]);
 
   const items: Item[] = [];
-  for (const a of own ?? []) {
-    const inv = (a.appointment_invites ?? []) as { status: string }[];
-    items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", ownId: a.id,
-      meta: `นัดวิ่ง${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.location ? ` · ${a.location}` : ""} · ${a.visibility === "public" ? "สาธารณะ" : "เฉพาะเพื่อน"}${inv.length ? ` · ชวน ${inv.length} คน (ตอบรับ ${inv.filter((i) => i.status === "accepted").length})` : ""}` });
-  }
-  type Inv = { status: string; run_appointments: { id: string; title: string; start_at: string; location: string | null; target_m: number | null } };
-  for (const i of (invites ?? []) as unknown as Inv[]) {
-    const a = i.run_appointments;
-    items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", inviteId: a.id, inviteStatus: i.status, meta: `เพื่อนชวน${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.location ? ` · ${a.location}` : ""}` });
-  }
-  type R = { id: string; events: { id: string; name: string; start_at: string; end_at: string; event_type: string }; event_distances: { label: string } };
-  for (const r of (regs ?? []) as unknown as R[]) {
-    items.push({ key: bangkokDateKey(r.events.start_at), time: thTime(r.events.start_at), title: r.events.name, kind: "event", href: `/events/${r.events.id}`, meta: `เริ่มงาน · ${r.event_distances.label}` });
-    if (r.events.event_type === "virtual" && bangkokDateKey(r.events.end_at) !== bangkokDateKey(r.events.start_at)) {
-      items.push({ key: bangkokDateKey(r.events.end_at), time: thTime(r.events.end_at), title: `ปิดส่งผล ${r.events.name}`, kind: "event", href: `/app/run?registration=${r.id}`, meta: r.event_distances.label });
+  for (const a of appts) {
+    if (a.owner_id === user.id) {
+      const inv = a.invites;
+      items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", ownId: a.id,
+        meta: `นัดวิ่ง${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.location ? ` · ${a.location}` : ""} · ${a.visibility === "public" ? "สาธารณะ" : "เฉพาะเพื่อน"}${inv.length ? ` · ชวน ${inv.length} คน (ตอบรับ ${inv.filter((i) => i.status === "accepted").length})` : ""}` });
+    } else if (a.my_invite) {
+      items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", inviteId: a.id, inviteStatus: a.my_invite.status,
+        meta: `${a.owner?.display_name ?? "เพื่อน"}ชวน${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.location ? ` · ${a.location}` : ""}` });
     }
   }
-  type G = { group_runs: { id: string; name: string; start_at: string; meeting_point: string | null; target_m: number | null } };
-  for (const g of (groups ?? []) as unknown as G[]) {
-    items.push({ key: bangkokDateKey(g.group_runs.start_at), time: thTime(g.group_runs.start_at), title: g.group_runs.name, kind: "group", href: `/app/groups/${g.group_runs.id}`, meta: `วิ่งกลุ่ม${g.group_runs.target_m ? ` · ${km(g.group_runs.target_m, 1)} กม.` : ""}${g.group_runs.meeting_point ? ` · ${g.group_runs.meeting_point}` : ""}` });
+  for (const r of regsAll.filter((x) => x.status === "registered" && x.event.end_at >= from && x.event.start_at < to)) {
+    const label = r.distance?.label ?? "";
+    items.push({ key: bangkokDateKey(r.event.start_at), time: thTime(r.event.start_at), title: r.event.name, kind: "event", href: `/events/${r.event.id}`, meta: `เริ่มงาน · ${label}` });
+    if (r.event.event_type === "virtual" && bangkokDateKey(r.event.end_at) !== bangkokDateKey(r.event.start_at)) {
+      items.push({ key: bangkokDateKey(r.event.end_at), time: thTime(r.event.end_at), title: `ปิดส่งผล ${r.event.name}`, kind: "event", href: `/app/run?registration=${r.id}`, meta: label });
+    }
   }
-
-  const ids = (friends ?? []).map((f) => f.followee_id);
-  let mutual: { user_id: string; display_name: string }[] = [];
-  if (ids.length) {
-    const { data: back } = await supabase.from("follows").select("follower_id").eq("followee_id", user.id).in("follower_id", ids);
-    const mids = (back ?? []).map((b) => b.follower_id);
-    if (mids.length) mutual = (await supabase.from("user_profiles").select("user_id,display_name").in("user_id", mids)).data ?? [];
+  for (const g of groupsAll.filter((x) => x.start_at >= from && x.start_at < to)) {
+    items.push({ key: bangkokDateKey(g.start_at), time: thTime(g.start_at), title: g.name, kind: "group", href: `/app/groups/${g.id}`, meta: `วิ่งกลุ่ม${g.target_m ? ` · ${km(g.target_m, 1)} กม.` : ""}${g.meeting_point ? ` · ${g.meeting_point}` : ""}` });
   }
+  const mutual = fl.friends.map((p) => ({ user_id: p.id, display_name: p.display_name }));
 
   const first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay();
   const lead = (first + 6) % 7;

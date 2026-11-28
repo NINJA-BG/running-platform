@@ -1,124 +1,94 @@
-# ติดตั้งและเปิดใช้งานจริง
+# ตั้งค่าระบบให้ใช้งานจริง (Firebase + Vercel)
 
-ใช้เวลาประมาณ 30–45 นาที ทำตามลำดับ หลังทำเสร็จแต่ละขั้นเปิด `/setup` บนเว็บเพื่อตรวจสถานะจริงได้ทุกเมื่อ
+ใช้เวลาประมาณ 30–45 นาที ทำตามลำดับ เมื่อเสร็จแต่ละขั้นให้เปิด `/setup` บนเว็บเพื่อดูว่าเชื่อมต่อได้จริงหรือยัง (หน้านั้นลองเรียก Firebase จริงทุกครั้ง ไม่เดา)
 
-## 1. สร้าง Supabase project
+ข้อมูลทั้งหมดเก็บใน **Firebase**: บัญชีผู้ใช้ใน Firebase Authentication, ข้อมูลระบบใน Cloud Firestore, รูปใน Cloud Storage, แจ้งเตือนเด้งผ่าน Firebase Cloud Messaging ตัวเว็บ (Next.js) deploy บน Vercel และเป็นผู้อ่าน/เขียน Firestore แต่เพียงผู้เดียว
 
-1. ไปที่ https://supabase.com → New project → เลือก Region **Southeast Asia (Singapore)**
-2. จด **Project URL** และ **anon / publishable key** จาก Project Settings › API
-3. จด **service_role key** ไว้ด้วย (ใช้ส่งแจ้งเตือนเด้ง เก็บเป็นความลับ ห้ามใส่ในโค้ดฝั่งหน้าเว็บ)
+## 0. เรื่องค่าใช้จ่าย
 
-## 2. ติดตั้งฐานข้อมูล
+- **ไม่ต้องใช้ Cloud Functions** งานฝั่ง Server ทั้งหมด (ตรวจ GPS, คำนวณผล, Leaderboard, ส่งแจ้งเตือน) อยู่ในเว็บบน Vercel
+- Firestore, Authentication และ Cloud Messaging ใช้ได้บนแพ็กเกจฟรี (Spark)
+- **Cloud Storage (รูปโปรไฟล์ แบนเนอร์ รูปประกอบการวิ่ง) ต้องเปลี่ยนเป็นแพ็กเกจ Blaze** ซึ่งต้องผูกบัตร แต่ยังมีโควตาฟรีเท่าเดิม ถ้ายังไม่เปิด Storage ระบบใช้งานได้ครบ ยกเว้นการอัปโหลดรูป
+- โควตาฟรีของ Firestore ต่อวัน: อ่าน 50,000 / เขียน 20,000 ครั้ง การวิ่ง 30 นาทีใช้ประมาณ 180 writes (ส่ง GPS ทุก 20 วินาที) จึงรองรับราว 100 รอบวิ่งต่อวันโดยไม่เสียเงิน ถ้าเปลี่ยนเป็น Blaze ให้ตั้ง **Budget alert** ใน Google Cloud Billing ไว้ด้วย
 
-**วิธีที่ 1: SQL Editor (ง่ายสุด)** เปิด SQL Editor แล้วรันไฟล์ทีละไฟล์ตามลำดับ
+## 1. สร้างโปรเจกต์ Firebase
 
-1. `supabase/migrations/20261128000001_schema.sql`
-2. `supabase/migrations/20261128000002_functions.sql`
-3. `supabase/migrations/20261128000003_rls.sql`
-4. `supabase/migrations/20261128000004_storage_seed_cron.sql`
-5. `supabase/migrations/20261128000005_public_helpers.sql`
+1. ไปที่ https://console.firebase.google.com → **Create a project** ตั้งชื่อ (Google Analytics ไม่จำเป็น)
+2. **Build › Firestore Database › Create database** เลือก **Production mode** และ Location **asia-southeast1 (Singapore)** (เปลี่ยนภายหลังไม่ได้)
+3. **Build › Authentication › Get started**
+   - **Sign-in method**: เปิด **Email/Password** และ **Google**
+   - **Settings › Authorized domains**: เพิ่มโดเมนเว็บจริง เช่น `run.example.com` และ `your-app.vercel.app`
+   - (แนะนำ) **Templates**: แก้ภาษาอีเมลรีเซ็ตรหัสผ่านเป็นภาษาไทย
+4. (ถ้าต้องการอัปโหลดรูป) อัปเกรดเป็น **Blaze** แล้วไปที่ **Build › Storage › Get started** เลือก location เดียวกับ Firestore
 
-**วิธีที่ 2: Supabase CLI**
+## 2. ติดตั้ง Security Rules และ Index
+
+Rules ในโปรเจกต์นี้ **ปิดการเข้าถึงจากมือถือโดยตรงทั้งหมด** (ข้อมูลผ่าน Server ที่ตรวจสิทธิ์ทุกครั้ง) ต้อง deploy ก่อนเปิดให้คนใช้
 
 ```bash
-npx supabase link --project-ref <project-ref>
-npx supabase db push
+npx firebase-tools login
+npx firebase-tools use --add          # เลือกโปรเจกต์ที่สร้าง
+npx firebase-tools deploy --only firestore         # rules + indexes
+npx firebase-tools deploy --only storage           # ถ้าเปิด Storage แล้ว
 ```
 
-ไฟล์ที่ 4 จะตั้งงานอัตโนมัติทุก 5 นาที (เปลี่ยนสถานะกิจกรรมตามเวลา และส่งเตือนนัดวิ่ง/ใกล้ปิดส่งผล) ถ้าขึ้น notice ว่าไม่มี pg_cron ให้เปิดที่ Database › Extensions › **pg_cron** แล้วรันไฟล์ที่ 4 ซ้ำ
+ถ้าไม่สะดวกใช้ CLI: คัดลอกเนื้อหา `firestore.rules` ไปวางที่ Firestore › Rules และ `storage.rules` ที่ Storage › Rules แล้วกด Publish ส่วน Index ให้สร้างตาม `firestore.indexes.json` ใน Firestore › Indexes (หรือรอ error ใน log ของ Vercel ซึ่งจะมีลิงก์กดสร้าง index ให้)
 
-## 3. ตั้งค่า Auth
+## 3. เก็บค่าที่ต้องใช้
 
-Authentication › URL Configuration
+| ค่า | หาได้จาก |
+| --- | --- |
+| `NEXT_PUBLIC_FIREBASE_*` 6 ค่า | Project settings › General › Your apps › **Add app › Web** แล้วคัดลอกจาก `firebaseConfig` |
+| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | Project settings › **Cloud Messaging** › Web Push certificates › **Generate key pair** |
+| `FIREBASE_SERVICE_ACCOUNT` | Project settings › **Service accounts** › Generate new private key → ได้ไฟล์ JSON แปลงเป็นบรรทัดเดียว: `base64 -w0 key.json` (macOS: `base64 -i key.json`) |
+| `CRON_SECRET` | ตั้งเอง ข้อความสุ่มยาว ๆ เช่น `openssl rand -hex 32` |
+| `NEXT_PUBLIC_SITE_URL` | URL เว็บจริง |
+| `NEXT_PUBLIC_MAPBOX_TOKEN` | (ไม่บังคับ) https://account.mapbox.com › Tokens สำหรับแผนที่และวาดเส้นทาง |
 
-- **Site URL**: `https://โดเมนของคุณ`
-- **Redirect URLs**: เพิ่ม `https://โดเมนของคุณ/auth/callback` (และ `http://localhost:3000/auth/callback` ถ้าทดสอบในเครื่อง)
+> ไฟล์ service account คือกุญแจเข้าฐานข้อมูลทั้งหมด ห้าม commit ลง Git ห้ามส่งในแชท และห้ามตั้งชื่อตัวแปรขึ้นต้นด้วย `NEXT_PUBLIC_` ลบไฟล์ JSON ออกจากเครื่องหลังใส่ใน Vercel แล้ว
 
-อีเมลยืนยันใช้ SMTP ของ Supabase ได้เลยตอนทดสอบ แต่ส่งได้จำนวนจำกัดต่อชั่วโมง ก่อนเปิดใช้จริงควรตั้ง SMTP ของตัวเองที่ Authentication › SMTP Settings
+## 4. Deploy บน Vercel
 
-## 4. ตัวแปรระบบ (Environment variables)
+1. https://vercel.com → **Add New › Project** → Import repo นี้ (Framework: Next.js)
+2. **Settings › Environment Variables** ใส่ทุกค่าจากข้อ 3 (Production และ Preview)
+3. **Deploy** ถ้าเปลี่ยนค่า `NEXT_PUBLIC_*` ทีหลังต้อง **Redeploy**
+4. เปิด `https://<เว็บ>/setup` ต้องเห็น ✓ Firestore, ✓ Authentication (และ ✓ Storage ถ้าเปิดไว้)
 
-คัดลอก `.env.example` เป็น `.env.local` (ทดสอบในเครื่อง) หรือใส่ใน Vercel › Settings › Environment Variables
+ทดสอบบนเครื่อง: `cp .env.example .env.local` ใส่ค่าเดียวกัน แล้ว `npm install && npm run dev` (เพิ่ม `localhost` ใน Authorized domains ด้วย)
 
-| ค่า | จำเป็น | ใช้ทำอะไร |
-| --- | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | ใช่ | Project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ใช่ | anon / publishable key |
-| `NEXT_PUBLIC_SITE_URL` | แนะนำ | URL จริงของเว็บ ใช้ในลิงก์อีเมล |
-| `NEXT_PUBLIC_MAPBOX_TOKEN` | ไม่ | แผนที่และการคลิกวาดเส้นทาง ถ้าไม่ใส่ จะแสดงเส้นทางแบบเส้นอย่างเดียว และผู้จัดนำเข้าเส้นทางจากไฟล์ GPX แทน |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | ไม่ | แจ้งเตือนเด้งบนมือถือ สร้างด้วย `npx web-push generate-vapid-keys` |
-| `SUPABASE_SERVICE_ROLE_KEY` | ไม่ | ให้ Server ส่งแจ้งเตือนเด้ง |
-| `PUSH_DISPATCH_SECRET` | ไม่ | ข้อความสุ่มยาว ๆ กันคนอื่นเรียก `/api/push/dispatch` |
+## 5. ตั้ง Admin คนแรก
 
-ค่าที่ขึ้นต้นด้วย `NEXT_PUBLIC_` ต้อง build ใหม่หลังเปลี่ยน
+1. สมัครสมาชิกบนเว็บด้วยอีเมลของผู้ดูแล
+2. Firebase console › Firestore › collection **users** › เปิดเอกสารที่มีอีเมลนั้น › แก้ field `role` จาก `runner` เป็น `admin`
+3. ออกจากระบบแล้วเข้าใหม่ จะเห็นเมนู Admin ในหน้า “ฉัน” Admin คนต่อไปตั้งจากหน้า Admin › ผู้ใช้ได้เลย
 
-## 5. Deploy บน Vercel
+## 6. งานตามเวลา (เตือนนัดวิ่ง, ใกล้ปิดส่งผล, เปลี่ยนสถานะงาน)
 
-1. Vercel › Add New › Project › เลือก repo `running-platform`
-2. ใส่ Environment variables จากข้อ 4
-3. Deploy แล้วเปิด `https://โดเมนของคุณ/setup` ทุกบรรทัดที่จำเป็นต้องขึ้นว่า “ตั้งค่าแล้ว” และฐานข้อมูลต้องขึ้นว่า “เชื่อมต่อแล้ว”
+`/api/cron` ต้องถูกเรียกทุก 5–10 นาที มี workflow ให้แล้วที่ `.github/workflows/cron.yml`
 
-## 6. ตั้ง Admin คนแรก
+1. GitHub repo › Settings › Secrets and variables › Actions › **New repository secret**
+   - `SITE_URL` = URL เว็บ (ไม่มี / ท้าย)
+   - `CRON_SECRET` = ค่าเดียวกับที่ใส่ใน Vercel
+2. แท็บ Actions › scheduled-jobs › **Run workflow** เพื่อลองครั้งแรก ต้องได้ `{"ok":true,...}`
 
-1. สมัครสมาชิกบนเว็บด้วยอีเมลของคุณ แล้วยืนยันอีเมล
-2. ใน Supabase SQL Editor รัน
+(GitHub อาจหน่วงรอบเวลาได้หลายนาทีช่วงคนใช้เยอะ ใช้บริการอื่นแทนได้ เช่น cron-job.org โดยส่ง header `Authorization: Bearer <CRON_SECRET>`) แม้ cron ไม่ทำงาน สถานะงานก็ยังถูกต้องเพราะระบบคำนวณตามเวลาทุกครั้งที่เปิดหน้า เพียงแต่จะไม่มีแจ้งเตือนล่วงหน้า
 
-```sql
-update public.users set role = 'admin' where email = 'อีเมลของคุณ';
-```
+## 7. แจ้งเตือนเด้งบนมือถือ
 
-3. ออกจากระบบแล้วเข้าใหม่ จะเห็นเมนู Admin ที่ `/admin` จากนั้นตั้ง Admin คนอื่นได้จากหน้า Admin › ผู้ใช้
-
-## 7. เปิดแจ้งเตือนเด้ง (ไม่บังคับ)
-
-แจ้งเตือนทุกอย่างจะขึ้นในหน้าแจ้งเตือนของแอปเสมอ ขั้นนี้ทำให้มัน **เด้งบนมือถือ** ด้วย
-
-1. ใส่ค่า VAPID, `SUPABASE_SERVICE_ROLE_KEY`, `PUSH_DISPATCH_SECRET` (ข้อ 4) แล้ว deploy ใหม่
-2. Supabase › Database › Webhooks › Create
-   - Table: `notifications` · Events: **Insert**
-   - Type: HTTP Request · Method: **POST** · URL: `https://โดเมนของคุณ/api/push/dispatch`
-   - HTTP Headers: `x-dispatch-secret` = ค่าเดียวกับ `PUSH_DISPATCH_SECRET`
-3. (แนะนำ) ส่งแจ้งเตือนที่ค้างช่วงเวลาเงียบ 22:00–06:00 ด้วย cron ทุก 5 นาที: เปิด extension **pg_net** แล้วรัน
-
-```sql
-select cron.schedule('push-dispatch', '*/5 * * * *', $$
-  select net.http_post(
-    url := 'https://โดเมนของคุณ/api/push/dispatch',
-    headers := jsonb_build_object('x-dispatch-secret', 'ค่า PUSH_DISPATCH_SECRET')
-  );
-$$);
-```
-
-**บน iPhone** ผู้ใช้ต้องเพิ่มแอปลงหน้าจอโฮม (Safari › แชร์ › เพิ่มไปยังหน้าจอโฮม) แล้วเปิดจากไอคอนนั้นก่อน จึงจะเปิดแจ้งเตือนได้ ในแอปมีหน้าสอนติดตั้งที่ `/app/install`
+- Android (Chrome): เปิดหน้า **การแจ้งเตือน** › “เปิดการแจ้งเตือน” แล้วกดอนุญาต สั่นตามที่ตั้งไว้
+- iPhone (iOS 16.4 ขึ้นไป): ต้อง **เพิ่มเว็บลงหน้าจอโฮม** แล้วเปิดจากไอคอนก่อน จึงจะเปิดแจ้งเตือนได้ การสั่นเป็นไปตามการตั้งค่าเสียงของเครื่อง
+- ลอง: ให้อีกบัญชีกดติดตาม ควรมีแจ้งเตือน “เริ่มติดตามคุณ” เด้งภายในไม่กี่วินาที
 
 ## 8. ทดสอบก่อนเปิดจริง
 
-**อัตโนมัติ**
+**นักวิ่ง**: สมัคร → ตั้งชื่อผู้ใช้ → สมัครงาน → วิ่งจริงข้างนอก 1–2 กม. (ลองปิดเน็ตกลางทางแล้วเปิดใหม่) → จบ → ดูสรุป เส้นทาง เพซรายกิโล → แนบรูป → สร้างภาพแชร์ PNG → ดู Leaderboard
 
-```bash
-npm test && npm run typecheck && npm run lint
-PGHOST=... PGPORT=... npm run test:db   # ต้องมี Postgres 16 + PostGIS
-```
+**ผู้จัด**: สมัครผู้จัด → Admin อนุมัติ → สร้างงาน On-site → วาดเส้นทาง + Checkpoint → ส่งอนุมัติ → Admin อนุมัติ → ดูผู้สมัคร → Export CSV → ตรวจผลที่ติดธง
 
-**ทดสอบ GPS ภาคสนาม** (ต้องทำด้วยมือถือจริง กลางแจ้ง)
+**ความปลอดภัย**: ใช้บัญชีนักวิ่งเปิด `/admin` และ `/org/<id ของคนอื่น>` ต้องถูกพากลับ · เปิดโปรไฟล์ที่ตั้งเป็นส่วนตัวจากบัญชีที่ไม่ใช่เพื่อน ต้องไม่เห็นการวิ่ง
 
-- [ ] Android Chrome และ iPhone Safari (ติดตั้งบนหน้าจอโฮมแล้ว) วิ่ง/เดิน 1–2 กม. ระยะในสรุปต่างจากนาฬิกาวิ่งไม่เกิน ~3%
-- [ ] กดหยุดพัก เดินไปอีกจุด แล้ววิ่งต่อ ระยะช่วงพักต้องไม่ถูกนับ
-- [ ] เปิดโหมดเครื่องบินกลางทาง 2–3 นาที แล้วปิด แถบออฟไลน์ขึ้น และข้อมูลส่งครบเมื่อกลับมาออนไลน์
-- [ ] รีเฟรชหน้าระหว่างวิ่ง กดเริ่มวิ่งอีกครั้ง ต้องต่อรอบเดิม
-- [ ] ครบ 1 กม. ขึ้นแจ้งบนจอ (Android สั่น)
+## 9. หลังเปิดใช้
 
-**UAT ตามบทบาท**
-
-- [ ] Organizer: สมัครผู้จัด → Admin อนุมัติ → สร้างงาน On-site + วาดเส้นทาง/Checkpoint → ส่งอนุมัติ → Admin อนุมัติ
-- [ ] Runner: สมัครงาน → ได้เลขสมัคร → วิ่ง → เห็นผลและอันดับ → ได้ใบประกาศ
-- [ ] Organizer: เห็นผลที่ติดธง → Reject พร้อมเหตุผล → นักวิ่งได้รับแจ้งเตือน
-- [ ] Organizer อีกรายมองไม่เห็นรายชื่อและผลที่รอตรวจของงานนี้
-- [ ] วิ่งกลุ่ม: สร้าง → เพื่อนเข้าด้วยรหัส → วิ่ง → เห็นสรุปรายคน → บันทึกภาพ PNG
-- [ ] เพื่อน: ติดตามกัน → ชวนนัดวิ่ง → เพื่อนได้รับแจ้งเตือนและกดตอบรับ
-
-## ข้อควรทำก่อนเปิดใช้งานจริง
-
-- ให้ที่ปรึกษากฎหมายตรวจข้อความในหน้า `/privacy` ให้ตรงตาม PDPA
-- ตั้ง SMTP ของตัวเองสำหรับอีเมลยืนยัน
-- เปิด Point-in-Time Recovery หรือ Backup รายวันใน Supabase (แพ็กเกจ Pro)
+- สำรองข้อมูล: Firestore › **Disaster recovery** เปิด Point-in-time recovery หรือ scheduled backups (ต้องใช้ Blaze)
+- ดู log ข้อผิดพลาดที่ Vercel › Logs
+- เปลี่ยนเจ้าของบัญชี Admin หรือคนออก: ระงับบัญชีจากหน้า Admin › ผู้ใช้ (ระบบปิดการเข้าสู่ระบบที่ Firebase Auth ให้ด้วย)

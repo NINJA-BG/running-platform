@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
     },
   },
   images: {
-    remotePatterns: [{ protocol: "https", hostname: "*.supabase.co" }],
+    remotePatterns: [{ protocol: "https", hostname: "firebasestorage.googleapis.com" }],
   },
   async headers() {
     return [

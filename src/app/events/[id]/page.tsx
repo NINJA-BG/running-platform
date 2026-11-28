@@ -4,38 +4,33 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicHeader } from "@/components/public-header";
 import { Alert, Badge, LinkButton } from "@/components/ui";
-import { RouteMap, type LngLat } from "@/components/route-map";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentUser } from "@/lib/auth";
+import { RouteMap } from "@/components/route-map";
+import { getActor } from "@/lib/auth";
+import { C, getDoc, getEventForViewer, getEventRoutes, getOrganizer, pairId, type Category, type Registration } from "@/lib/db";
 import { thDate } from "@/lib/format";
 import { COMP_TYPE_TH, EVENT_STATUS_TH, EVENT_STATUS_TONE, EVENT_TYPE_TH } from "@/components/status";
 import { RegisterForm } from "./register-form";
 
-type Cap = { distance_id: string; label: string; distance_m: number; max_participants: number | null; registered: number };
-type RouteRow = { distance_id: string; path: { coordinates: LngLat[] }; checkpoints: { name: string; lat: number; lng: number }[] };
-
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
   requireConfigured();
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const supabase = await createClient();
-  const user = await getCurrentUser();
-  const { data: e } = await supabase.from("events").select("*, organizers(name), event_categories(name)").eq("id", id).maybeSingle();
-  if (!e) notFound();
-  const [{ data: caps }, { data: routes }, { data: count }, myReg] = await Promise.all([
-    supabase.rpc("event_capacity", { p_event: id }),
-    supabase.rpc("get_event_routes", { p_event: id }),
-    supabase.rpc("event_registered_count", { p_event: id }),
-    user
-      ? supabase.from("registrations").select("id,reg_no,status,event_distances(label)").eq("event_id", id).eq("user_id", user.id).eq("status", "registered").maybeSingle()
-      : Promise.resolve({ data: null }),
+  const user = await getActor();
+  const ev = await getEventForViewer(user, id);
+  if (!ev) notFound();
+  const [org, cat, routeRows, myReg] = await Promise.all([
+    getOrganizer(ev.organizer_id),
+    ev.category_id ? getDoc<Category>(C.categories, ev.category_id) : null,
+    getEventRoutes(ev),
+    user ? getDoc<Registration>(C.registrations, pairId(id, user.id)) : null,
   ]);
-  const distances = (caps ?? []) as Cap[];
-  const routeRows = (routes ?? []) as RouteRow[];
+  const e = { ...ev, organizers: { name: org?.name ?? "" }, event_categories: cat ? { name: cat.name } : null };
+  const count = ev.reg_count;
+  const distances = [...ev.distances].sort((x, y) => x.sort - y.sort || x.distance_m - y.distance_m)
+    .map((d) => ({ distance_id: d.id, label: d.label, distance_m: d.distance_m, max_participants: d.max_participants, registered: ev.dist_counts[d.id] ?? 0 }));
   const now = nowMs();
   const regOpen = ["published", "ongoing"].includes(e.status) && now >= Date.parse(e.reg_start_at) && now <= Date.parse(e.reg_end_at);
   const full = e.max_participants !== null && Number(count ?? 0) >= e.max_participants;
-  const reg = myReg.data as { id: string; reg_no: string; event_distances: { label: string } | null } | null;
+  const reg = myReg && myReg.status === "registered" ? { id: myReg.id, reg_no: myReg.reg_no, event_distances: { label: distances.find((d) => d.distance_id === myReg.distance_id)?.label ?? "" } } : null;
   const canRun = reg && ["published", "registration_closed", "ongoing"].includes(e.status) && now <= Date.parse(e.end_at);
 
   return (
@@ -71,7 +66,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
               {routeRows.map((r) => (
                 <div key={r.distance_id} className="flex flex-col gap-1">
                   <span className="text-sm text-muted">{distances.find((d) => d.distance_id === r.distance_id)?.label} · Checkpoint {r.checkpoints.length} จุด</span>
-                  <RouteMap lines={[{ coords: r.path.coordinates }]} points={r.checkpoints.map((c) => ({ lng: c.lng, lat: c.lat, label: c.name }))} />
+                  <RouteMap lines={[{ coords: r.path.map((p) => [p.lng, p.lat] as [number, number]) }]} points={r.checkpoints.map((c) => ({ lng: c.lng, lat: c.lat, label: c.name }))} />
                 </div>
               ))}
             </section>

@@ -2,18 +2,13 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
 import { friendlyError } from "@/lib/errors";
 import { bangkokLocalToIso } from "@/lib/format";
+import * as db from "@/lib/db";
+import type { EventStatus, ResultStatus } from "@/lib/db";
+import { me, safePath, back } from "./_util";
 
 export type OrgState = { error?: string; ok?: string };
-
-async function sb() {
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login?next=/org");
-  return { supabase, uid: data.user.id };
-}
 
 const applySchema = z.object({
   name: z.string().trim().min(2, "ใส่ชื่อผู้จัดงาน").max(120),
@@ -25,14 +20,18 @@ const applySchema = z.object({
 export async function applyOrganizer(_: OrgState, form: FormData): Promise<OrgState> {
   const p = applySchema.safeParse(Object.fromEntries(form));
   if (!p.success) return { error: p.error.issues[0].message };
-  const { supabase } = await sb();
-  const { data, error } = await supabase.rpc("apply_organizer", { p_name: p.data.name, p_slug: p.data.slug, p_description: p.data.description ?? "", p_contact_email: p.data.contact_email });
-  if (error) return { error: friendlyError(error) };
-  redirect(`/org/${data}`);
+  const { actor } = await me("/org/new");
+  let id = "";
+  try {
+    id = await db.applyOrganizer(actor, { name: p.data.name, slug: p.data.slug, description: p.data.description ?? "", contact_email: p.data.contact_email });
+  } catch (e) {
+    return { error: friendlyError(e) };
+  }
+  redirect(`/org/${id}`);
 }
 
 const eventSchema = z.object({
-  organizer_id: z.string().uuid(),
+  organizer_id: z.string().min(1),
   name: z.string().trim().min(3, "ชื่อกิจกรรมต้องยาวอย่างน้อย 3 ตัวอักษร").max(160),
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,8}$/, "รหัสกิจกรรมใช้ A-Z 0-9 ยาว 3–8 ตัว (ใช้นำหน้าเลขสมัคร)"),
   description: z.string().max(5000).optional(),
@@ -50,16 +49,18 @@ const eventSchema = z.object({
   max_participants: z.string().optional(),
 });
 
-function eventRow(d: z.infer<typeof eventSchema>) {
+function eventRow(d: z.infer<typeof eventSchema>): { row: db.EventInput } | { error: string } {
   const iso = (v: string) => bangkokLocalToIso(v);
-  const row = {
+  const lat = Number(d.lat), lng = Number(d.lng);
+  const row: db.EventInput = {
     name: d.name, code: d.code, description: d.description || null, rules: d.rules || null,
     category_id: d.category_id || null, event_type: d.event_type, competition_type: d.competition_type,
     start_at: iso(d.start_at), end_at: iso(d.end_at), reg_start_at: iso(d.reg_start_at), reg_end_at: iso(d.reg_end_at),
     location_name: d.location_name || null,
-    location: d.lat && d.lng && Number.isFinite(+d.lat) && Number.isFinite(+d.lng) ? `SRID=4326;POINT(${+d.lng} ${+d.lat})` : null,
+    location: d.lat && d.lng && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null,
     max_participants: d.max_participants && +d.max_participants > 0 ? Math.floor(+d.max_participants) : null,
   };
+  if ([row.start_at, row.end_at, row.reg_start_at, row.reg_end_at].some((x) => !x || Number.isNaN(Date.parse(x)))) return { error: "วันเวลาไม่ถูกต้อง" };
   if (Date.parse(row.end_at) <= Date.parse(row.start_at)) return { error: "วันจบงานต้องหลังวันเริ่มงาน" };
   if (Date.parse(row.reg_end_at) <= Date.parse(row.reg_start_at)) return { error: "วันปิดรับสมัครต้องหลังวันเปิดรับ" };
   if (Date.parse(row.reg_start_at) > Date.parse(row.end_at)) return { error: "ต้องเปิดรับสมัครก่อนงานจบ" };
@@ -71,14 +72,15 @@ export async function createEvent(_: OrgState, form: FormData): Promise<OrgState
   if (!p.success) return { error: p.error.issues[0].message };
   const r = eventRow(p.data);
   if ("error" in r) return { error: r.error };
-  const { supabase, uid } = await sb();
-  const { data, error } = await supabase.from("events").insert({ ...r.row, organizer_id: p.data.organizer_id, created_by: uid }).select("id").single();
-  if (error) return { error: friendlyError(error) };
-  const dists = String(form.get("distances") ?? "").split(",").map((s) => parseFloat(s.trim())).filter((n) => n > 0 && n <= 1000);
-  if (dists.length) {
-    await supabase.from("event_distances").insert(dists.map((k, i) => ({ event_id: data.id, label: `${k} กม.`, distance_m: Math.round(k * 1000), sort: i })));
+  const { actor } = await me(`/org/${p.data.organizer_id}`);
+  const dists = String(form.get("distances") ?? "").split(",").map((s) => parseFloat(s.trim())).filter((n) => n >= 0.1 && n <= 1000);
+  let id = "";
+  try {
+    id = await db.createEvent(actor, p.data.organizer_id, r.row, dists);
+  } catch (e) {
+    return { error: friendlyError(e) };
   }
-  redirect(`/org/${p.data.organizer_id}/events/${data.id}?created=1`);
+  redirect(`/org/${p.data.organizer_id}/events/${id}?created=1`);
 }
 
 export async function updateEvent(_: OrgState, form: FormData): Promise<OrgState> {
@@ -87,86 +89,101 @@ export async function updateEvent(_: OrgState, form: FormData): Promise<OrgState
   const r = eventRow(p.data);
   if ("error" in r) return { error: r.error };
   const id = String(form.get("id"));
-  const { supabase } = await sb();
-  const { error } = await supabase.from("events").update(r.row).eq("id", id);
-  if (error) return { error: friendlyError(error) };
+  const { actor } = await me(`/org/${p.data.organizer_id}`);
+  try {
+    await db.updateEvent(actor, id, r.row);
+  } catch (e) {
+    return { error: friendlyError(e) };
+  }
   revalidatePath(`/org/${p.data.organizer_id}/events/${id}`);
   return { ok: "บันทึกแล้ว" };
 }
 
 export async function setEventStatus(form: FormData) {
   const id = String(form.get("id"));
-  const back = String(form.get("back"));
-  const { supabase } = await sb();
-  const { error } = await supabase.rpc("set_event_status", { p_event: id, p_status: String(form.get("status")), p_reason: String(form.get("reason") ?? "") || null });
-  const sep = back.includes("?") ? "&" : "?";
-  if (error) redirect(`${back}${sep}error=${encodeURIComponent(friendlyError(error))}`);
-  revalidatePath(back);
-  redirect(`${back}${sep}ok=${encodeURIComponent("เปลี่ยนสถานะแล้ว")}`);
+  const backTo = safePath(form.get("back"), "/org");
+  const { actor } = await me(backTo);
+  try {
+    await db.setEventStatus(actor, id, String(form.get("status")) as EventStatus, String(form.get("reason") ?? "") || null);
+  } catch (e) {
+    back(backTo, "error", friendlyError(e));
+  }
+  revalidatePath(backTo);
+  back(backTo, "ok", "เปลี่ยนสถานะแล้ว");
 }
 
 export async function addDistance(form: FormData) {
-  const back = String(form.get("back"));
+  const backTo = safePath(form.get("back"), "/org");
   const k = parseFloat(String(form.get("km")));
-  const label = String(form.get("label") ?? "").trim() || `${k} กม.`;
+  const label = String(form.get("label") ?? "").trim().slice(0, 40) || `${k} กม.`;
   const max = parseInt(String(form.get("max") ?? ""), 10);
   const cutoff = parseInt(String(form.get("cutoff_min") ?? ""), 10);
-  if (!(k > 0 && k <= 1000)) redirect(`${back}?error=${encodeURIComponent("ระยะต้องมากกว่า 0 กม.")}`);
-  const { supabase } = await sb();
-  const { error } = await supabase.from("event_distances").insert({
-    event_id: String(form.get("event_id")), label, distance_m: Math.round(k * 1000),
-    max_participants: max > 0 ? max : null, cutoff_seconds: cutoff > 0 ? cutoff * 60 : null, sort: Math.round(k * 10),
-  });
-  if (error) redirect(`${back}?error=${encodeURIComponent(friendlyError(error))}`);
-  revalidatePath(back);
-  redirect(back);
+  if (!(k >= 0.1 && k <= 1000)) back(backTo, "error", "ระยะต้องอยู่ระหว่าง 0.1–1000 กม.");
+  const { actor } = await me(backTo);
+  try {
+    await db.addDistance(actor, String(form.get("event_id")), {
+      label, distance_m: Math.round(k * 1000), max_participants: max > 0 ? max : null, cutoff_seconds: cutoff > 0 ? cutoff * 60 : null, sort: Math.round(k * 10),
+    });
+  } catch (e) {
+    back(backTo, "error", friendlyError(e));
+  }
+  revalidatePath(backTo);
+  redirect(backTo);
 }
 
 export async function removeDistance(form: FormData) {
-  const back = String(form.get("back"));
-  const { supabase } = await sb();
-  const { error } = await supabase.from("event_distances").delete().eq("id", String(form.get("id")));
-  if (error) redirect(`${back}?error=${encodeURIComponent("ลบไม่ได้ อาจมีคนสมัครระยะนี้แล้ว")}`);
-  revalidatePath(back);
-  redirect(back);
+  const backTo = safePath(form.get("back"), "/org");
+  const { actor } = await me(backTo);
+  try {
+    await db.removeDistance(actor, String(form.get("event_id")), String(form.get("id")));
+  } catch (e) {
+    back(backTo, "error", friendlyError(e));
+  }
+  revalidatePath(backTo);
+  redirect(backTo);
 }
 
 export async function verifyResult(form: FormData) {
-  const back = String(form.get("back"));
-  const { supabase } = await sb();
-  const status = String(form.get("status"));
-  const { error } = await supabase.rpc("verify_result", { p_result: String(form.get("id")), p_status: status, p_reason: String(form.get("reason") ?? "") || null });
-  const sep = back.includes("?") ? "&" : "?";
-  if (error) redirect(`${back}${sep}error=${encodeURIComponent(friendlyError(error))}`);
-  revalidatePath(back);
-  redirect(`${back}${sep}ok=${encodeURIComponent(status === "verified" ? "Verify แล้ว" : status === "rejected" ? "Reject แล้ว" : "เปลี่ยนสถานะแล้ว")}`);
+  const backTo = safePath(form.get("back"), "/org");
+  const { actor } = await me(backTo);
+  const status = String(form.get("status")) as ResultStatus;
+  try {
+    await db.verifyResult(actor, String(form.get("id")), status, String(form.get("reason") ?? "") || null);
+  } catch (e) {
+    back(backTo, "error", friendlyError(e));
+  }
+  revalidatePath(backTo);
+  back(backTo, "ok", status === "verified" ? "Verify แล้ว" : status === "rejected" ? "Reject แล้ว" : "เปลี่ยนสถานะแล้ว");
 }
 
 export async function addMember(form: FormData) {
   const org = String(form.get("org"));
-  const { supabase } = await sb();
-  const { error } = await supabase.rpc("add_org_member", { p_org: org, p_email: String(form.get("email") ?? "") });
-  if (error) redirect(`/org/${org}/team?error=${encodeURIComponent(friendlyError(error))}`);
+  const { actor } = await me(`/org/${org}/team`);
+  try {
+    await db.addOrgMember(actor, org, String(form.get("email") ?? ""));
+  } catch (e) {
+    redirect(`/org/${org}/team?error=${encodeURIComponent(friendlyError(e))}`);
+  }
   revalidatePath(`/org/${org}/team`);
   redirect(`/org/${org}/team?ok=1`);
 }
 
 export async function removeMember(form: FormData) {
   const org = String(form.get("org"));
-  const { supabase } = await sb();
-  await supabase.from("organizer_members").delete().eq("organizer_id", org).eq("user_id", String(form.get("user_id")));
+  const { actor } = await me(`/org/${org}/team`);
+  try { await db.removeOrgMember(actor, org, String(form.get("user_id"))); } catch {}
   revalidatePath(`/org/${org}/team`);
   redirect(`/org/${org}/team`);
 }
 
-export async function saveRoute(distanceId: string, coords: [number, number][], checkpoints: { name: string; lat: number; lng: number; radius_m: number }[]): Promise<OrgState> {
-  if (coords.length < 2) return { error: "เส้นทางต้องมีอย่างน้อย 2 จุด" };
-  const { supabase } = await sb();
-  const { error } = await supabase.rpc("save_event_route", {
-    p_distance: distanceId,
-    p_geojson: { type: "LineString", coordinates: coords },
-    p_checkpoints: checkpoints,
-  });
-  if (error) return { error: friendlyError(error) };
+export async function saveRoute(eventId: string, distanceId: string, coords: [number, number][], checkpoints: { name: string; lat: number; lng: number; radius_m: number }[]): Promise<OrgState> {
+  if (!Array.isArray(coords) || coords.length < 2) return { error: "เส้นทางต้องมีอย่างน้อย 2 จุด" };
+  if (coords.length > 5000 || checkpoints.length > 50) return { error: "เส้นทางยาวเกินไป" };
+  const { actor } = await me("/org");
+  try {
+    await db.saveRoute(actor, eventId, distanceId, coords.map(([lng, lat]) => ({ lat: Number(lat), lng: Number(lng) })), checkpoints.map((c) => ({ name: String(c.name ?? ""), lat: Number(c.lat), lng: Number(c.lng), radius_m: Number(c.radius_m) })));
+  } catch (e) {
+    return { error: friendlyError(e) };
+  }
   return { ok: "บันทึกเส้นทางแล้ว" };
 }

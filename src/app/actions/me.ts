@@ -2,8 +2,9 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
 import { friendlyError } from "@/lib/errors";
+import { markAllRead as markAll, markRead, setPref, updateProfile, type Prefs } from "@/lib/db";
+import { me, safePath } from "./_util";
 
 export type MeState = { error?: string; ok?: string };
 
@@ -25,19 +26,21 @@ export async function saveProfile(_: MeState, form: FormData): Promise<MeState> 
   const num = (v: string, min: number, max: number) => {
     if (!v.trim()) return null;
     const n = Number(v);
-    return Number.isFinite(n) && n >= min && n <= max ? n : NaN;
+    return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 10) / 10 : NaN;
   };
   const w = num(d.weight_kg, 25, 250), h = num(d.height_cm, 90, 250);
   if (Number.isNaN(w)) return { error: "น้ำหนักต้องอยู่ระหว่าง 25–250 กก." };
   if (Number.isNaN(h)) return { error: "ส่วนสูงต้องอยู่ระหว่าง 90–250 ซม." };
-  const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) redirect("/login");
-  const { error } = await supabase.from("user_profiles").update({
-    display_name: d.display_name, username: d.username || null, gender: d.gender || null, birth_date: d.birth_date || null,
-    city: d.city || null, bio: d.bio || null, weight_kg: w, height_cm: h,
-  }).eq("user_id", auth.user.id);
-  if (error) return { error: friendlyError(error) };
+  if (d.birth_date && (d.birth_date < "1900-01-01" || Date.parse(d.birth_date) >= Date.now())) return { error: "วันเกิดไม่ถูกต้อง" };
+  const { user } = await me("/app/me");
+  try {
+    await updateProfile(user.id, {
+      display_name: d.display_name, username: d.username || null, gender: (d.gender || null) as "male" | "female" | "other" | null,
+      birth_date: d.birth_date || null, city: d.city || null, bio: d.bio || null, weight_kg: w, height_cm: h,
+    });
+  } catch (e) {
+    return { error: friendlyError(e) };
+  }
   revalidatePath("/app/me");
   return { ok: "บันทึกโปรไฟล์แล้ว" };
 }
@@ -48,35 +51,22 @@ const PREFS = ["event_open", "due", "invite", "appointment", "follow", "goal", "
 export async function toggleSetting(form: FormData) {
   const key = String(form.get("key"));
   const value = form.get("value") === "1";
-  const back = String(form.get("back") ?? "/app/me");
-  const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) redirect("/login");
-  if ((PRIVACY as readonly string[]).includes(key)) {
-    await supabase.from("user_profiles").update({ [key]: value }).eq("user_id", auth.user.id);
-    if (key === "show_on_leaderboard") {
-      if (value) await supabase.from("consents").insert({ user_id: auth.user.id, consent_type: "leaderboard" });
-      else await supabase.from("consents").update({ revoked_at: new Date().toISOString() }).eq("user_id", auth.user.id).eq("consent_type", "leaderboard").is("revoked_at", null);
-    }
-  } else if ((PREFS as readonly string[]).includes(key)) {
-    await supabase.from("notification_prefs").update({ [key]: value }).eq("user_id", auth.user.id);
-  }
-  revalidatePath(back);
-  redirect(back);
+  const backTo = safePath(form.get("back"), "/app/me");
+  const { user } = await me(backTo);
+  if ((PRIVACY as readonly string[]).includes(key)) await updateProfile(user.id, { [key]: value });
+  else if ((PREFS as readonly string[]).includes(key)) await setPref(user.id, key as keyof Prefs, value);
+  revalidatePath(backTo);
+  redirect(backTo);
 }
 
 export async function markAllRead() {
-  const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) redirect("/login");
-  await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", auth.user.id).is("read_at", null);
+  const { user } = await me("/app/notifications");
+  await markAll(user.id);
   revalidatePath("/app/notifications");
 }
 
 export async function openNotification(form: FormData) {
-  const id = String(form.get("id"));
-  const link = String(form.get("link") || "/app/notifications");
-  const supabase = await createClient();
-  await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", id);
-  redirect(link.startsWith("/") ? link : "/app/notifications");
+  const { user } = await me("/app/notifications");
+  await markRead(user.id, String(form.get("id")));
+  redirect(safePath(form.get("link"), "/app/notifications"));
 }

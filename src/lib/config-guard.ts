@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { isSupabaseConfigured } from "@/lib/config";
+import { isFirebaseConfigured } from "@/lib/config";
 
 export function requireConfigured() {
-  if (!isSupabaseConfigured()) redirect("/setup");
+  if (!isFirebaseConfigured()) redirect("/setup");
 }

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { followLists, searchPeople, suggestPeople, col, list, C, type Profile } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
 import { Alert, Avatar, Empty } from "@/components/ui";
 import { toggleFollow } from "@/app/actions/social";
@@ -13,28 +13,25 @@ type Person = { user_id: string; display_name: string; username: string | null; 
 export default async function Friends({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; error?: string }> }) {
   const { tab = "find", q = "", error } = await searchParams;
   const user = await requireUser("/app/friends");
-  const supabase = await createClient();
-  const [{ data: following }, { data: followers }] = await Promise.all([
-    supabase.from("follows").select("followee_id").eq("follower_id", user.id),
-    supabase.from("follows").select("follower_id").eq("followee_id", user.id),
-  ]);
-  const iFollow = new Set((following ?? []).map((f) => f.followee_id));
-  const followsMe = new Set((followers ?? []).map((f) => f.follower_id));
+  const fl = await followLists(user.id);
+  const iFollow = fl.followingIds;
+  const followsMe = fl.followerIds;
+  const toPerson = (p: Profile & { id: string }): Person => ({ user_id: p.id, display_name: p.display_name, username: p.username, avatar_url: p.avatar_url });
 
   let people: Person[] = [];
-  const term = q.trim().replace(/[%_,()]/g, "");
+  const term = q.trim().slice(0, 60);
   if (term) {
-    const { data } = await supabase.from("user_profiles").select("user_id,display_name,username,avatar_url").or(`display_name.ilike.%${term}%,username.ilike.%${term.replace(/^@/, "")}%`).neq("user_id", user.id).limit(30);
-    people = data ?? [];
+    // Username prefix search, plus exact display-name match (Firestore has no LIKE).
+    const [byUser, byName] = await Promise.all([
+      searchPeople(term, 30),
+      list<Profile>(col(C.profiles).where("display_name", "==", term).limit(30)),
+    ]);
+    const seen = new Set<string>();
+    people = [...byUser, ...byName.filter((p) => p.is_public)].filter((p) => p.id !== user.id && !seen.has(p.id) && seen.add(p.id)).map(toPerson);
   } else if (tab === "following" || tab === "followers") {
-    const ids = [...(tab === "following" ? iFollow : followsMe)];
-    if (ids.length) {
-      const { data } = await supabase.from("user_profiles").select("user_id,display_name,username,avatar_url").in("user_id", ids);
-      people = data ?? [];
-    }
+    people = (tab === "following" ? fl.following : fl.followers).map(toPerson);
   } else {
-    const { data } = await supabase.rpc("suggest_people", { p_limit: 20 });
-    people = ((data ?? []) as (Person & { reason: string })[]).map((p) => ({ ...p, meta: p.reason }));
+    people = (await suggestPeople(user.id, 20)).map((p) => ({ ...p, meta: p.reason }));
   }
 
   const tabs = [["find", "แนะนำ"], ["following", `ติดตาม ${iFollow.size}`], ["followers", `ผู้ติดตาม ${followsMe.size}`]] as const;
@@ -49,7 +46,7 @@ export default async function Friends({ searchParams }: { searchParams: Promise<
         <form role="search" className="flex gap-2">
           <input type="hidden" name="tab" value={tab} />
           <label htmlFor="fq" className="sr-only">ค้นหานักวิ่ง</label>
-          <input id="fq" name="q" defaultValue={q} placeholder="ค้นหาชื่อ หรือ @ชื่อผู้ใช้" className="min-h-12 flex-1 rounded-xl border border-line bg-card px-3.5 text-paper placeholder:text-[#7a827e]" />
+          <input id="fq" name="q" defaultValue={q} placeholder="ค้นหา @ชื่อผู้ใช้ หรือชื่อเต็ม" className="min-h-12 flex-1 rounded-xl border border-line bg-card px-3.5 text-paper placeholder:text-[#7a827e]" />
           <button className="rounded-xl bg-card px-4 text-sm text-soft">ค้นหา</button>
         </form>
         {!q && (

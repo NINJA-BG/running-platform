@@ -1,0 +1,22 @@
+# Runs the scheduled jobs (appointment/group reminders, "closing soon" alerts, event status changes)
+# every 10 minutes by calling /api/cron on your deployed site.
+# Set repository secrets SITE_URL (e.g. https://run.example.com) and CRON_SECRET (same value as on Vercel).
+name: scheduled-jobs
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call /api/cron
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "SITE_URL / CRON_SECRET not set yet - skipping"; exit 0
+          fi
+          curl -fsS --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron"

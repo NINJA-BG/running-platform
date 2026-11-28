@@ -1,25 +1,23 @@
+import { requireOrgMember } from "@/lib/auth";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { eventLiveStatus, eventResults, listOrgEvents, organizerStats, refreshEventStatuses } from "@/lib/db";
 import { StaffHead } from "@/components/staff-shell";
 import { Alert, Empty, LinkButton, Stat } from "@/components/ui";
-import { ResultsTable, resultNames, type ResultRow } from "@/components/results-table";
+import { ResultsTable, resultNames, resultRows } from "@/components/results-table";
 import { thDate } from "@/lib/format";
 import { COMP_TYPE_TH, EVENT_TYPE_TH } from "@/components/status";
 
 export default async function OrgDashboard({ params, searchParams }: { params: Promise<{ orgId: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { orgId } = await params;
+  await requireOrgMember(orgId);
   const sp = await searchParams;
-  const supabase = await createClient();
-  await supabase.rpc("refresh_event_statuses");
-  const [{ data: s }, { data: live }, { data: flagged }] = await Promise.all([
-    supabase.rpc("organizer_stats", { p_org: orgId }),
-    supabase.from("events").select("id,name,event_type,competition_type,start_at,end_at").eq("organizer_id", orgId).eq("status", "ongoing").order("start_at"),
-    supabase.from("race_results").select("id,user_id,status,flags,distance_m,elapsed_seconds,avg_pace_s,completed,best_session_id,reject_reason,registrations(reg_no,event_distances(label)),events!inner(name,organizer_id)")
-      .eq("events.organizer_id", orgId).eq("status", "pending").order("updated_at").limit(30),
-  ]);
-  const st = (s ?? {}) as Record<string, number>;
-  const lives = await Promise.all((live ?? []).map((e) => supabase.rpc("event_live_status", { p_event: e.id }).then((r) => ({ e, v: r.data as Record<string, number> | null }))));
-  const rows = (flagged ?? []) as unknown as (ResultRow & { user_id: string })[];
+  await refreshEventStatuses();
+  const [st, events] = await Promise.all([organizerStats(orgId), listOrgEvents(orgId)]);
+  const live = events.filter((e) => e.status === "ongoing").sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const lives = await Promise.all(live.map(async (e) => ({ e, v: await eventLiveStatus(e.id) as Record<string, number> | null })));
+  const pending = (await Promise.all(events.map((e) => eventResults(e.id)))).flat().filter((r) => r.status === "pending")
+    .sort((a, b) => a.updated_at.localeCompare(b.updated_at)).slice(0, 30);
+  const rows = await resultRows(pending, true);
   const names = await resultNames(rows);
   return (
     <>

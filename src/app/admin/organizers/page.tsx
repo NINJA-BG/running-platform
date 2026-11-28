@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth";
+import { listOrganizers } from "@/lib/db";
 import { StaffHead } from "@/components/staff-shell";
 import { Alert, Badge, Empty } from "@/components/ui";
 import { reviewOrganizer } from "@/app/actions/admin";
@@ -7,16 +8,17 @@ import { thDate } from "@/lib/format";
 
 export default async function AdminOrganizers({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const sp = await searchParams;
-  const supabase = await createClient();
-  const { data } = await supabase.from("organizers").select("id,name,slug,description,contact_email,status,reject_reason,created_at").order("status").order("created_at", { ascending: false });
+  await requireAdmin();
+  const rank = { pending: 0, approved: 1, suspended: 2 } as Record<string, number>;
+  const data = (await listOrganizers()).sort((a, b) => (rank[a.status] ?? 3) - (rank[b.status] ?? 3) || b.created_at.localeCompare(a.created_at));
   return (
     <>
       <StaffHead title="Organizer" sub="อนุมัติก่อนผู้จัดงานจะสร้างกิจกรรมได้" />
       {sp.ok && <div className="mb-4"><Alert dark={false} tone="ok">{sp.ok}</Alert></div>}
       {sp.error && <div className="mb-4"><Alert dark={false} tone="bad">{sp.error}</Alert></div>}
-      {(data ?? []).length === 0 ? <Empty dark={false} title="ยังไม่มีผู้จัดงาน" /> : (
+      {data.length === 0 ? <Empty dark={false} title="ยังไม่มีผู้จัดงาน" /> : (
         <div className="flex flex-col gap-3">
-          {(data ?? []).map((o) => (
+          {data.map((o) => (
             <article key={o.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-line-light bg-white p-4">
               <div className="min-w-0 flex-[1_1_300px]">
                 <div className="flex items-center gap-2"><Link href={`/org/${o.id}`} className="font-semibold">{o.name}</Link><Badge tone={o.status === "approved" ? "ok" : o.status === "pending" ? "warn" : "bad"}>{o.status === "approved" ? "อนุมัติแล้ว" : o.status === "pending" ? "รออนุมัติ" : "ระงับ"}</Badge></div>

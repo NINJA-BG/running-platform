@@ -1,7 +1,7 @@
 import { requireConfigured } from "@/lib/config-guard";
 import { redirect } from "next/navigation";
 import { PublicHeader } from "@/components/public-header";
-import { createClient } from "@/lib/supabase/server";
+import { findGroupByCode } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { km, thDate } from "@/lib/format";
 import { JoinByCode } from "@/app/app/groups/join-form";
@@ -11,9 +11,7 @@ export default async function GroupInvite({ params }: { params: Promise<{ code: 
   const { code } = await params;
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=/g/${code}`);
-  const supabase = await createClient();
-  const { data } = await supabase.rpc("find_group_by_code", { p_code: code });
-  const g = data as { id: string; name: string; start_at: string; target_m: number | null; meeting_point: string | null; owner_name: string; members: number } | null;
+  const g = /^[A-Za-z0-9]{4}$/.test(code) ? await findGroupByCode(code) : null;
   return (
     <div className="theme-runner min-h-dvh">
       <PublicHeader />

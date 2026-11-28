@@ -1,33 +1,11 @@
 import "server-only";
-import * as webpush from "web-push";
+import { messaging } from "@/lib/firebase/admin";
+import { config, hasServiceAccount } from "@/lib/config";
 
 export type PushPayload = { title: string; body?: string; url?: string; tag?: string; vibrate?: number[] };
 
 export function pushConfigured() {
-  return Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
-}
-
-let ready = false;
-function init() {
-  if (ready) return;
-  webpush.setVapidDetails(
-    process.env.VAPID_SUBJECT || `mailto:${process.env.PUSH_CONTACT_EMAIL || "admin@example.com"}`,
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
-    process.env.VAPID_PRIVATE_KEY!,
-  );
-  ready = true;
-}
-
-// Returns "gone" when the subscription no longer exists and should be deleted.
-export async function sendPush(sub: { endpoint: string; p256dh: string; auth: string }, payload: PushPayload): Promise<"ok" | "gone" | "error"> {
-  init();
-  try {
-    await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), { TTL: 3600, urgency: "high" });
-    return "ok";
-  } catch (e) {
-    const code = (e as { statusCode?: number }).statusCode;
-    return code === 404 || code === 410 ? "gone" : "error";
-  }
+  return hasServiceAccount() && Boolean(config.vapidKey);
 }
 
 export const VIBRATE: Record<string, number[]> = {
@@ -39,4 +17,28 @@ export const VIBRATE: Record<string, number[]> = {
 export function inQuietHours(now = new Date()) {
   const h = (now.getUTCHours() + 7) % 24;
   return h >= 22 || h < 6;
+}
+
+// Data-only web push through FCM; public/sw.js shows it (so vibration and the link stay under our control).
+// Returns the tokens that no longer exist so the caller can delete them.
+export async function sendPush(tokens: string[], payload: PushPayload): Promise<{ sent: number; dead: string[] }> {
+  if (!tokens.length || !hasServiceAccount()) return { sent: 0, dead: [] };
+  const data: Record<string, string> = {
+    title: payload.title,
+    body: payload.body ?? "",
+    url: payload.url ?? "/app/notifications",
+    tag: payload.tag ?? "",
+    vibrate: JSON.stringify(payload.vibrate ?? []),
+  };
+  const res = await messaging().sendEachForMulticast({
+    tokens,
+    data,
+    webpush: { headers: { Urgency: "high", TTL: "3600" } },
+  });
+  const dead: string[] = [];
+  res.responses.forEach((r, i) => {
+    const code = r.error?.code ?? "";
+    if (code.includes("registration-token-not-registered") || code.includes("invalid-registration-token") || code.includes("invalid-argument")) dead.push(tokens[i]);
+  });
+  return { sent: res.successCount, dead };
 }

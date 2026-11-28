@@ -14,12 +14,13 @@ One Platform. Every Run. Every Runner.
 
 ## เทคโนโลยี
 
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Supabase (Postgres + PostGIS, Auth, Storage, RLS) · Mapbox GL (ไม่บังคับ) · Web Push
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Firebase (Authentication, Cloud Firestore, Cloud Storage, Cloud Messaging) ผ่าน Firebase Admin SDK · Mapbox GL (ไม่บังคับ)
 
 ## หลักความปลอดภัย
 
-- ทุกตารางเปิด Row Level Security แยกข้อมูลแต่ละ Organizer ออกจากกัน
-- ระยะทางไม่เชื่อค่าจากเครื่อง: เครื่องส่งพิกัดดิบ (`ingest_gps_batch`) แล้ว Server กรองจุด (ความแม่นยำ, ความเร็ว > 8 ม./วิ, เวลาผิดลำดับ, จุดซ้ำ) และคำนวณด้วย PostGIS
+- Firestore/Storage rules ปิดการเข้าถึงจากเครื่องผู้ใช้ทั้งหมด ข้อมูลทุกอย่างผ่าน Server (Next.js + Admin SDK) ซึ่งตรวจสิทธิ์ทุกคำขอ (`src/lib/db`) และแยกข้อมูลแต่ละ Organizer ออกจากกัน
+- เข้าสู่ระบบด้วย Firebase Auth แล้วแลกเป็น session cookie แบบ httpOnly ที่ Server ตรวจกับ Firebase ทุกครั้ง (ตรวจการเพิกถอนด้วย)
+- ระยะทางไม่เชื่อค่าจากเครื่อง: เครื่องส่งพิกัดดิบ แล้ว Server กรองจุด (ความแม่นยำ > 50 ม., ความเร็ว > 8 ม./วิ, เวลาผิดลำดับ, จุดซ้ำ, ก่อนเริ่ม/อนาคต) และคำนวณเอง (`src/lib/run-engine.ts`)
 - ผลปกติผ่านอัตโนมัติ ผลที่ติดธง (GPS ขาดหาย, จุดถูกตัดเกิน 20%, ไม่ผ่าน Checkpoint) รอผู้จัดตัดสิน
 - Audit log บันทึกการอนุมัติ ตรวจผล และเปลี่ยนสิทธิ์ทั้งหมด
 - PDPA: เก็บ consent, ผู้ใช้ดาวน์โหลดข้อมูลตัวเองได้, ซ่อน 200 ม. แรก/สุดท้ายของเส้นทางจากคนอื่น
@@ -30,23 +31,22 @@ Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Supabase 
 
 ```bash
 npm install
-cp .env.example .env.local   # ใส่ค่า Supabase
+cp .env.example .env.local   # ใส่ค่า Firebase
 npm run dev
 ```
 
 ## ทดสอบ
 
 ```bash
-npm test            # unit tests (GPS, health analysis, format)
+npm test            # unit tests + scenario test ของชั้นข้อมูลทั้งระบบ
 npm run typecheck
 npm run lint
-npm run test:db     # ทดสอบฐานข้อมูลครบ flow (ต้องมี Postgres 16 + PostGIS, ตั้ง PGHOST/PGPORT)
 ```
 
-`supabase/tests/scenario.sql` ทดสอบ RLS แยกองค์กร, การสมัคร (ซ้ำ/เต็ม/consent), การกรอง GPS, Checkpoint, ผลการแข่งขัน, Leaderboard, เพื่อน, นัดหมาย, กลุ่ม และการแจ้งเตือน
+`tests/firestore-scenario.test.ts` รันกับ Firestore จำลองในหน่วยความจำ (`tests/fake-firestore.ts`, บังคับกฎ “อ่านก่อนเขียน” ใน transaction เหมือนของจริง) ครอบคลุมการสมัคร (ซ้ำ/เต็ม/consent), การกรอง GPS, การหยุดพัก, Checkpoint, ผลการแข่งขัน, Leaderboard, ความเป็นส่วนตัว, เพื่อน, นัดหมาย, กลุ่ม, แจ้งเตือน และสิทธิ์ Admin
 
 ## ข้อจำกัดที่ควรรู้
 
 - iPhone: เว็บบันทึก GPS ได้เฉพาะตอนเปิดหน้าจอค้างไว้ และรับแจ้งเตือนเด้งได้เมื่อเพิ่มแอปลงหน้าจอโฮมแล้วเท่านั้น
 - iPhone สั่นจากเว็บไม่ได้ แจ้งทุก 1 กม. ระหว่างวิ่งจึงแสดงบนจออย่างเดียว (Android สั่นได้)
-- ถ้าต้องการ GPS ตอนปิดจอหรือสั่นบน iPhone ต้องทำ Native App ซึ่ง API (RPC) ชุดเดียวกันรองรับแล้ว
+- ถ้าต้องการ GPS ตอนปิดจอหรือสั่นบน iPhone ต้องทำ Native App ซึ่งเรียก API `/api/runs` ชุดเดียวกันได้

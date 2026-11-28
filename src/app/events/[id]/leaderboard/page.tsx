@@ -3,11 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicHeader } from "@/components/public-header";
 import { Avatar, Empty } from "@/components/ui";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getActor } from "@/lib/auth";
+import { getEventForViewer, leaderboard } from "@/lib/db";
 import { duration, km, pace } from "@/lib/format";
-
-type Row = { rank: number; user_id: string; display_name: string; avatar_url: string | null; gender: string | null; age_group: string; distance_label: string; distance_m: number; elapsed_seconds: number | null; avg_pace_s: number | null };
 
 const AGES = ["18–29", "30–39", "40–49", "50–59", "60+"];
 
@@ -15,20 +13,16 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   requireConfigured();
   const { id } = await params;
   const { d, g, a } = await searchParams;
-  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const supabase = await createClient();
-  const user = await getCurrentUser();
-  const { data: e } = await supabase.from("events").select("id,name,competition_type,event_distances(id,label,sort,distance_m)").eq("id", id).maybeSingle();
+  const user = await getActor();
+  const e = await getEventForViewer(user, id);
   if (!e) notFound();
-  const dists = [...(e.event_distances ?? [])].sort((x, y) => x.sort - y.sort || x.distance_m - y.distance_m);
+  const dists = [...e.distances].sort((x, y) => x.sort - y.sort || x.distance_m - y.distance_m);
   const distance = d && dists.some((x) => x.id === d) ? d : dists.length > 1 ? dists[0].id : null;
-  const { data } = await supabase.rpc("get_leaderboard", {
-    p_event: id,
-    p_distance: distance,
-    p_gender: g === "male" || g === "female" ? g : null,
-    p_age_group: a && AGES.includes(a) ? a : null,
+  const rows = await leaderboard(user, id, {
+    distance,
+    gender: g === "male" || g === "female" ? g : null,
+    ageGroup: a && AGES.includes(a) ? a : null,
   });
-  const rows = (data ?? []) as Row[];
   const mine = user ? rows.find((r) => r.user_id === user.id) : undefined;
   const isDistance = e.competition_type === "distance";
   const link = (patch: Record<string, string | null>) => {
