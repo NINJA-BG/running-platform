@@ -34,8 +34,18 @@ create policy users_select on public.users for select using (id = auth.uid() or 
 create policy users_update_admin on public.users for update using (public.is_admin()) with check (public.is_admin());
 
 -- profiles: public profiles readable by everyone; private ones by self, friends, admins.
+create or replace function public.is_my_event_participant(p_user uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.registrations r
+    join public.events e on e.id = r.event_id
+    join public.organizer_members m on m.organizer_id = e.organizer_id
+    where r.user_id = p_user and m.user_id = auth.uid()
+  );
+$$;
 create policy profiles_select on public.user_profiles for select
-  using (is_public or user_id = auth.uid() or public.is_friend(auth.uid(), user_id) or public.is_admin());
+  using (is_public or user_id = auth.uid() or public.is_friend(auth.uid(), user_id)
+         or public.is_my_event_participant(user_id) or public.is_admin());
 create policy profiles_update_own on public.user_profiles for update using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 create policy prefs_own on public.notification_prefs for all using (user_id = auth.uid()) with check (user_id = auth.uid());

@@ -168,7 +168,7 @@ create index checkpoints_point_idx on public.checkpoints using gist (point);
 create table public.registrations (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references public.events (id) on delete cascade,
-  distance_id uuid not null references public.event_distances (id) on delete cascade,
+  distance_id uuid not null references public.event_distances (id) on delete restrict,
   user_id uuid not null references public.users (id) on delete cascade,
   reg_no text not null,
   bib_name text check (char_length(bib_name) <= 40),

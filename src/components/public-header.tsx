@@ -1,0 +1,19 @@
+import Link from "next/link";
+import { getCurrentUser } from "@/lib/auth";
+
+export async function PublicHeader() {
+  const user = await getCurrentUser();
+  return (
+    <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+      <Link href="/" className="font-display text-lg font-extrabold italic text-lime">Running Platform</Link>
+      <nav className="flex items-center gap-4 text-sm">
+        <Link href="/events" className="text-soft hover:text-paper">กิจกรรม</Link>
+        {user ? (
+          <Link href="/app" className="rounded-full bg-lime px-4 py-2 font-semibold text-ink">เข้าแอป</Link>
+        ) : (
+          <Link href="/login" className="rounded-full bg-lime px-4 py-2 font-semibold text-ink">เข้าสู่ระบบ</Link>
+        )}
+      </nav>
+    </header>
+  );
+}

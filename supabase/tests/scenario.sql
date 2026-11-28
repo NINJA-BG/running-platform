@@ -235,6 +235,27 @@ do $$ begin
 end $$;
 reset role;
 
+-- Organizer sees names of their own participants even if profiles are private; not others
+update public.user_profiles set is_public = false where user_id = '00000000-0000-0000-0000-0000000000c2';
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+do $$ begin
+  if not exists (select 1 from public.user_profiles where user_id = '00000000-0000-0000-0000-0000000000c2') then raise exception 'ORG_CANNOT_SEE_PARTICIPANT'; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b2', false);
+do $$ begin
+  if exists (select 1 from public.user_profiles where user_id = '00000000-0000-0000-0000-0000000000c2') then raise exception 'PRIVATE_PROFILE_LEAK'; end if;
+end $$;
+reset role;
+-- Deleting a distance that has registrations is refused
+do $$ begin
+  begin
+    delete from public.event_distances where id = (select distance_id from public.registrations limit 1);
+    raise exception 'DISTANCE_DELETE_CASCADED';
+  exception when foreign_key_violation then null;
+  end;
+end $$;
+
 -- Org2 cannot verify Org1 results; Org1 can
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b2', false);
