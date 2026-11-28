@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { db } from "@/lib/firebase/admin";
 import { C, col, ref, getDoc, list, newId, nowIso, fail, audit, pairId, txGet, type WithId } from "./core";
 import { getProfile, isFriend, notify, profileMap, type Actor } from "./users";
@@ -61,6 +62,76 @@ export async function startSession(actor: Actor, opts: { registrationId: string 
   return id;
 }
 
+// Import a run recorded on a watch / another app (GPX, TCX, FIT parsed on the phone).
+// Every point goes through the same server checks as live GPS. Gaps over 60 s count as pauses.
+// Runs counted toward an event are flagged "imported" so the organizer checks them before they're verified.
+export async function importRun(actor: Actor, input: { points: unknown; sport?: string | null; registrationId?: string | null; source?: string | null }) {
+  const raw = Array.isArray(input.points) ? input.points : [];
+  if (raw.length < 2 || raw.length > 20000) fail("BAD_FILE");
+  type P = { t: number; lat: number; lng: number; alt: number | null; hr: number | null };
+  const pts: P[] = [];
+  for (const r of raw as Record<string, unknown>[]) {
+    const t = Number(r?.t), lat = Number(r?.lat), lng = Number(r?.lng);
+    if (!Number.isFinite(t) || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    pts.push({ t, lat, lng, alt: r.alt === null || r.alt === undefined ? null : Number(r.alt), hr: r.hr === null || r.hr === undefined ? null : Number(r.hr) });
+  }
+  pts.sort((a, b) => a.t - b.t);
+  if (pts.length < 2) fail("BAD_FILE");
+  const start = pts[0].t, end = pts[pts.length - 1].t, now = Date.now();
+  if (end > now + 5 * 60e3) fail("BAD_FILE");
+  if (start < now - 366 * 86400e3) fail("IMPORT_TOO_OLD");
+  if (end - start > 24 * 3600e3) fail("IMPORT_TOO_LONG");
+
+  // Same file twice → same id.
+  const id = "imp-" + createHash("sha256").update(`${actor.id}:${start}:${end}:${pts.length}`).digest("hex").slice(0, 24);
+  if ((await ref(C.sessions, id).get()).exists) fail("ALREADY_IMPORTED");
+
+  let eventId: string | null = null, distanceId: string | null = null;
+  const regId = input.registrationId || null;
+  if (regId) {
+    const r = await getDoc<Registration>(C.registrations, regId);
+    if (!r || r.user_id !== actor.id || r.status !== "registered") fail("REGISTRATION_NOT_FOUND");
+    const e = await getEvent(r!.event_id);
+    const early = e?.event_type === "onsite" ? 120 * 60e3 : 0;
+    if (!e || !["published", "registration_closed", "ongoing", "completed"].includes(e.status) || start < Date.parse(e.start_at) - early || start > Date.parse(e.end_at)) fail("IMPORT_OUTSIDE_EVENT");
+    if (now > Date.parse(e!.end_at) + 7 * 86400e3) fail("IMPORT_OUTSIDE_EVENT");
+    eventId = r!.event_id; distanceId = r!.distance_id;
+  }
+
+  let seg = 1;
+  const incoming = pts.map((p, i) => {
+    if (i && p.t - pts[i - 1].t > 60e3) seg++;
+    return { seq: i + 1, t: p.t, lat: p.lat, lng: p.lng, acc: 5, seg, alt: p.alt, hr: p.hr };
+  });
+  const state: IngestState = { startedAtMs: start, lastSeq: 0, lastValid: null, distanceM: 0, movingSeconds: 0, maxGapSeconds: 0, validPoints: 0, totalPoints: 0 };
+  // parseBatch caps at MAX_BATCH; validate in slices so sensors are cleaned the same way as live points.
+  let st = state;
+  const stored: StoredPoint[] = [];
+  for (let i = 0; i < incoming.length; i += 500) {
+    const out = ingest(st, parseBatch(incoming.slice(i, i + 500)) ?? [], now);
+    st = out.state;
+    stored.push(...out.stored);
+  }
+  const sport: SportId = isSport(input.sport) ? input.sport : "run";
+  const startedAt = new Date(start).toISOString();
+  const batch = db().batch();
+  batch.set(ref(C.sessions, id), {
+    user_id: actor.id, registration_id: regId, event_id: eventId, distance_id: distanceId, group_id: null,
+    sport, run_type: null, status: "active", started_at: startedAt, finished_at: null,
+    distance_m: Math.round(st.distanceM * 10) / 10, moving_seconds: Math.round(st.movingSeconds), elapsed_seconds: Math.round((end - start) / 1000),
+    valid_points: st.validPoints, total_points: st.totalPoints, last_seq: st.lastSeq, max_gap_seconds: Math.round(st.maxGapSeconds),
+    flags: [], last_valid: st.lastValid, last_valid_t: st.lastValid?.t ?? null,
+    chunk_no: Math.max(0, Math.ceil(stored.length / CHUNK_MAX) - 1), chunk_len: stored.length % CHUNK_MAX || CHUNK_MAX,
+    path: null, splits: [], checkpoints_passed: [], feel: null, note: null,
+    client_info: `import:${String(input.source ?? "file").slice(0, 40)}`, created_at: nowIso(),
+  } satisfies RunSession);
+  for (let i = 0, n = 0; i < stored.length; i += CHUNK_MAX, n++) batch.set(chunksOf(id).doc(chunkId(n)), { points: stored.slice(i, i + CHUNK_MAX) });
+  await batch.commit();
+  // Runs counted toward an event are marked for the organizer to check.
+  await finishSession(actor, id, regId ? ["imported"] : []);
+  return { id };
+}
+
 export async function ingestBatch(actor: Actor, sessionId: string, raw: unknown) {
   const points = parseBatch(raw);
   if (!points) fail("BAD_BATCH");
@@ -113,7 +184,7 @@ export async function loadPoints(sessionId: string): Promise<StoredPoint[]> {
   return s.docs.sort((a, b) => a.id.localeCompare(b.id)).flatMap((d) => (d.data() as { points: StoredPoint[] }).points ?? []);
 }
 
-export async function finishSession(actor: Actor, sessionId: string) {
+export async function finishSession(actor: Actor, sessionId: string, extraFlags: string[] = []) {
   const s = await getSession(sessionId);
   if (!s || s.user_id !== actor.id) fail("SESSION_NOT_FOUND");
   if (s!.status === "finished") return { id: s!.id, already: true };
@@ -121,7 +192,7 @@ export async function finishSession(actor: Actor, sessionId: string) {
 
   const points = await loadPoints(sessionId);
   const line = validLine(points);
-  const flags = finishFlags({ totalPoints: s!.total_points, validPoints: s!.valid_points, maxGapSeconds: s!.max_gap_seconds, distanceM: s!.distance_m });
+  const flags = [...finishFlags({ totalPoints: s!.total_points, validPoints: s!.valid_points, maxGapSeconds: s!.max_gap_seconds, distanceM: s!.distance_m }), ...extraFlags];
 
   let passed: number[] = [];
   if (s!.registration_id && s!.distance_id) {

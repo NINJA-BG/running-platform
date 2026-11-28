@@ -18,7 +18,7 @@ export default async function RunsPage() {
   const name = (r: (typeof runs)[number]) => events.find((e) => e?.id === r.event_id)?.name ?? groups.find((g) => g?.id === r.group_id)?.name ?? `${sportLabel(r.sport)}ส่วนตัว`;
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 pb-6">
-      <PageHead title="ประวัติการวิ่ง" />
+      <PageHead title="ประวัติการวิ่ง" right={<Link href="/app/runs/import" className="flex min-h-10 items-center gap-1.5 rounded-full border border-line-2 px-3.5 text-sm"><span aria-hidden="true">⌚</span>นำเข้าจากนาฬิกา</Link>} />
       <div className="grid grid-cols-3 gap-2.5 px-5">
         <Stat label="ครั้ง" value={s.sessions} />
         <Stat label="ระยะรวม" value={km(s.distance_m, 1)} unit="กม." />

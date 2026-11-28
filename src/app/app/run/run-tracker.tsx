@@ -460,7 +460,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
             <div className="flex flex-wrap justify-center gap-2">
               {canHr && (
                 <button type="button" onClick={pairHr} className={`flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] ${hrName ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-soft"}`}>
-                  <span aria-hidden="true">❤</span>{hrName ? `${hrName}${hr ? ` · ${hr}` : ""}` : "เชื่อมสายคาดอก"}
+                  <span aria-hidden="true">❤</span>{hrName ? `${hrName}${hr ? ` · ${hr}` : ""}` : "เชื่อมนาฬิกา / สายคาดอก"}
                 </button>
               )}
             </div>

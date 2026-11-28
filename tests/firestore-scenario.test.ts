@@ -278,4 +278,17 @@ describe("Firestore data layer scenario", () => {
     expect(await dbm.refreshEventStatuses()).toBeGreaterThanOrEqual(1);
     expect((await dbm.getEvent(eventId))!.status).toBe("completed");
   });
+
+  it("imports a watch file once, with splits", async () => {
+    const t0 = Date.now() - 3 * H;
+    const pts = Array.from({ length: 301 }, (_, i) => ({ t: t0 + i * 3000, lat: 13.7 + (i * 10) / 111195, lng: 100.5, alt: 5 + i * 0.02, hr: 150 }));
+    const { id } = (await dbm.importRun(runA, { points: pts, sport: "run" }))!;
+    const s = await dbm.getSession(id);
+    expect(s!.status).toBe("finished");
+    expect(Math.round(s!.distance_m / 100)).toBe(30);
+    expect(s!.split_rows!.length).toBe(3);
+    expect(s!.avg_hr).toBe(150);
+    expect(await code(dbm.importRun(runA, { points: pts, sport: "run" }))).toBe("ALREADY_IMPORTED");
+    expect(await code(dbm.importRun(runA, { points: [pts[0]] }))).toBe("BAD_FILE");
+  });
 });

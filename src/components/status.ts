@@ -25,4 +25,5 @@ export const FLAG_TH: Record<string, string> = {
   too_short: "ระยะสั้นเกินไป",
   missed_checkpoint: "ไม่ผ่าน Checkpoint ครบ",
   incomplete: "ยังไม่ครบระยะ",
+  imported: "นำเข้าจากนาฬิกา/ไฟล์ รอผู้จัดตรวจ",
 };
