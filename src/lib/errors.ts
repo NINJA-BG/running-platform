@@ -21,7 +21,6 @@ const MESSAGES: Record<string, string> = {
   INVALID_TRANSITION: "เปลี่ยนสถานะแบบนี้ไม่ได้",
   ORGANIZER_NOT_APPROVED: "บัญชีผู้จัดงานยังไม่ได้รับการอนุมัติ",
   NO_DISTANCES: "เพิ่มระยะการแข่งขันอย่างน้อย 1 ระยะก่อน",
-  ROUTE_MISSING: "งาน On-site ต้องวาดเส้นทางให้ครบทุกระยะก่อน",
   REASON_REQUIRED: "กรุณาใส่เหตุผล",
   USE_SET_EVENT_STATUS: "เปลี่ยนสถานะผ่านปุ่มสถานะเท่านั้น",
   ROUTE_TOO_SHORT: "เส้นทางต้องมีอย่างน้อย 2 จุด",

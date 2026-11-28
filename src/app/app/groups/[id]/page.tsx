@@ -7,6 +7,7 @@ import { PageHead } from "@/components/page-head";
 import { Alert, Avatar } from "@/components/ui";
 import { duration, km, pace, thDate } from "@/lib/format";
 import { InviteShare } from "./invite-share";
+import { absoluteUrl, qrSvg } from "@/lib/qr";
 import { leaveGroup } from "@/app/actions/social";
 import { ConfirmButton } from "@/components/confirm-button";
 
@@ -31,15 +32,19 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const total = finished.reduce((a, m) => a + Number(m.distance_m), 0);
   const totalT = finished.reduce((a, m) => a + m.moving_seconds, 0);
   const started = Date.parse(g.start_at) <= nowMs() + 3600e3;
+  const inviteUrl = await absoluteUrl(`/g/${g.code}`);
+  const inviteSvg = started ? "" : await qrSvg(inviteUrl);
   const mySession = finished.find((m) => m.user_id === user.id)?.session_id;
 
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 pb-8">
       <PageHead title={g.name} back="/app/groups" sub={`${thDate(g.start_at, true)}${g.target_m ? ` · ${km(g.target_m, 1)} กม.` : ""} · ${g.mode === "same_place" ? "นัดวิ่งที่เดียวกัน" : "ต่างคนต่างวิ่ง"}`} />
       <div className="flex flex-col gap-4 px-5">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {g.photo_url && <img src={g.photo_url} alt={`รูปกลุ่ม ${g.name}`} className="aspect-[2/1] w-full rounded-2xl object-cover" />}
         {created && <Alert tone="ok">สร้างกลุ่มแล้ว ส่งลิงก์หรือรหัสด้านล่างให้เพื่อนได้เลย</Alert>}
         {g.meeting_point && <p className="text-sm text-soft">จุดนัด: {g.meeting_point}</p>}
-        {!started && <InviteShare code={g.code} name={g.name} />}
+        {!started && <InviteShare code={g.code} name={g.name} url={inviteUrl} svg={inviteSvg} />}
 
         {finished.length > 0 && (
           <section className="flex flex-col gap-3">

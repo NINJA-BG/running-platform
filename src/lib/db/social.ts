@@ -122,6 +122,13 @@ export async function createGroup(actor: Actor, input: { name: string; start_at:
 
 export const getGroup = (id: string) => getDoc<GroupRun>(C.groups, id);
 
+export async function setGroupPhoto(actor: Actor, id: string, url: string | null) {
+  const g = await getGroup(id);
+  if (!g || g.owner_id !== actor.id) fail("FORBIDDEN");
+  await ref(C.groups, id).update({ photo_url: url });
+  return g!.photo_url ?? null;
+}
+
 export async function findGroupByCode(code: string) {
   const c = await getDoc<{ group_id: string }>(C.groupCodes, code.trim().toUpperCase());
   if (!c) return null;

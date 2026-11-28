@@ -84,6 +84,7 @@ export type Registration = {
 export type GroupRun = {
   owner_id: string; name: string; code: string; start_at: string; mode: "same_place" | "anywhere";
   target_m: number | null; meeting_point: string | null; reminded_24h: boolean; reminded_30m: boolean; reminded_start?: boolean; created_at: string;
+  photo_url?: string | null;
 };
 export type GroupMember = { group_id: string; user_id: string; joined_at: string };
 

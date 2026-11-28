@@ -205,10 +205,7 @@ export async function setEventStatus(actor: Actor, eventId: string, to: EventSta
     const org = await getOrganizer(e!.organizer_id);
     if (org?.status !== "approved") fail("ORGANIZER_NOT_APPROVED");
     if (!e!.distances.length) fail("NO_DISTANCES");
-    if (e!.event_type === "onsite") {
-      const routes = await Promise.all(e!.distances.map((d) => ref(C.routes, d.id).get()));
-      if (routes.some((r) => !r.exists)) fail("ROUTE_MISSING");
-    }
+    // Routes are optional: organizers can add one later for a map and checkpoint checks.
   }
   if (admin && move === "pending_approval>draft" && !(reason ?? "").trim()) fail("REASON_REQUIRED");
   await ref(C.events, eventId).update({ status: to, reject_reason: move === "pending_approval>draft" ? reason : null, updated_at: nowIso() });

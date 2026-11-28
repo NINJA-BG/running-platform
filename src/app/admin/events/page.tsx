@@ -44,8 +44,7 @@ export default async function AdminEvents({ searchParams }: { searchParams: Prom
       ) : pending.length === 0 ? <Empty dark={false} title="ไม่มีกิจกรรมรออนุมัติ" /> : (
         <div className="flex flex-col gap-3.5">
           {pending.map((e) => {
-            const missing = e.event_type === "onsite" ? e.event_distances.filter((d) => !e.event_routes.some((r) => r.distance_id === d.id)) : [];
-            const ok = e.event_distances.length > 0 && missing.length === 0;
+            const ok = e.event_distances.length > 0;
             return (
               <article key={e.id} className="flex flex-col gap-3.5 rounded-2xl border border-line-light bg-white p-5">
                 <div className="flex flex-wrap items-center gap-4">
@@ -54,14 +53,14 @@ export default async function AdminEvents({ searchParams }: { searchParams: Prom
                     <p className="text-[13px] text-slate-muted">{e.organizers.name} · ส่งเมื่อ {thDate(e.updated_at, true)} · งาน {thDate(e.start_at)} – {thDate(e.end_at)}</p>
                     <p className="text-[13px]">{e.event_distances.map((d) => d.label).join(" / ") || "ยังไม่มีระยะ"} · {e.max_participants ? `รับ ${e.max_participants} คน` : "ไม่จำกัดจำนวน"}</p>
                   </div>
-                  <div className="text-[13px]"><span className="block text-xs text-slate-muted">ตรวจอัตโนมัติ</span><span className={ok ? "text-ok" : "text-warn"}>{ok ? "ครบทุกช่องที่จำเป็น" : missing.length ? `ขาดเส้นทาง ${missing.map((m) => m.label).join(", ")}` : "ยังไม่มีระยะ"}</span></div>
+                  <div className="text-[13px]"><span className="block text-xs text-slate-muted">ตรวจอัตโนมัติ</span><span className={ok ? "text-ok" : "text-warn"}>{ok ? `ครบทุกช่องที่จำเป็น${e.banner_url ? "" : " · ยังไม่มีแบนเนอร์"}` : "ยังไม่มีระยะ"}</span></div>
                   <form action={setEventStatus}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="status" value="published" /><input type="hidden" name="back" value="/admin/events" />
                     <button disabled={!ok} className="h-10 rounded-lg bg-royal px-4 text-sm font-semibold text-white disabled:bg-[#a7b4cf]">อนุมัติ</button></form>
                 </div>
                 <form action={setEventStatus} className="flex flex-wrap items-end gap-2 rounded-xl border border-[#fcd34d] bg-[#fffbeb] p-3">
                   <input type="hidden" name="id" value={e.id} /><input type="hidden" name="status" value="draft" /><input type="hidden" name="back" value="/admin/events" />
                   <label className="flex flex-1 flex-col gap-1 text-sm text-[#78350f]">เหตุผลที่ส่งกลับ (ผู้จัดจะเห็นข้อความนี้)
-                    <input name="reason" required defaultValue={missing.length ? `ยังไม่ได้วาดเส้นทาง ${missing.map((m) => m.label).join(", ")} กรุณาเพิ่มก่อนส่งใหม่` : ""} className="h-10 rounded-lg border border-[#e5c76b] bg-white px-3 text-sm text-slate-ink" />
+                    <input name="reason" required defaultValue="" className="h-10 rounded-lg border border-[#e5c76b] bg-white px-3 text-sm text-slate-ink" />
                   </label>
                   <button className="h-10 rounded-lg bg-[#b45309] px-4 text-sm font-semibold text-white">ส่งกลับให้แก้ไข</button>
                 </form>

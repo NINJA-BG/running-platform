@@ -34,7 +34,9 @@ export default async function Groups({ searchParams }: { searchParams: Promise<{
           <div className="flex flex-col gap-2">
             {groups.map((g) => (
               <Link key={g.id} href={`/app/groups/${g.id}`} className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-3">
-                <div><p className="font-semibold">{g.name}</p><p className="text-xs text-muted">{thDate(g.start_at, true)}{g.target_m ? ` · ${km(g.target_m, 1)} กม.` : ""} · รหัส {g.code}</p></div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {g.photo_url && <img src={g.photo_url} alt="" className="size-12 shrink-0 rounded-xl object-cover" />}
+                <div className="min-w-0 flex-1"><p className="font-semibold">{g.name}</p><p className="text-xs text-muted">{thDate(g.start_at, true)}{g.target_m ? ` · ${km(g.target_m, 1)} กม.` : ""} · รหัส {g.code}</p></div>
                 <span className="text-sm text-lime">{Date.parse(g.start_at) < nowMs() - 6 * 3600e3 ? "ดูสรุป" : "ห้องรอ"}</span>
               </Link>
             ))}

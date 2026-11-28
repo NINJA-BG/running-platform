@@ -7,6 +7,8 @@ import { bangkokLocalToIso } from "@/lib/format";
 import * as db from "@/lib/db";
 import type { EventStatus, ResultStatus } from "@/lib/db";
 import { me, safePath, back } from "./_util";
+import { genCode } from "@/lib/run-engine";
+import { deleteFile, saveImage } from "@/lib/storage";
 
 export type OrgState = { error?: string; ok?: string };
 
@@ -68,19 +70,45 @@ function eventRow(d: z.infer<typeof eventSchema>): { row: db.EventInput } | { er
 }
 
 export async function createEvent(_: OrgState, form: FormData): Promise<OrgState> {
-  const p = eventSchema.safeParse(Object.fromEntries(form));
+  const raw = Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string"));
+  // The short form leaves the code empty: generate one.
+  const autoCode = !String(raw.code ?? "").trim();
+  if (autoCode) raw.code = genCode(5);
+  if (!raw.competition_type) raw.competition_type = "distance";
+  const p = eventSchema.safeParse(raw);
   if (!p.success) return { error: p.error.issues[0].message };
   const r = eventRow(p.data);
   if ("error" in r) return { error: r.error };
   const { actor } = await me(`/org/${p.data.organizer_id}`);
   const dists = String(form.get("distances") ?? "").split(",").map((s) => parseFloat(s.trim())).filter((n) => n >= 0.1 && n <= 1000);
+  if (!dists.length) return { error: "ใส่ระยะอย่างน้อย 1 ระยะ เช่น 5, 10" };
   let id = "";
-  try {
-    id = await db.createEvent(actor, p.data.organizer_id, r.row, dists);
-  } catch (e) {
-    return { error: friendlyError(e) };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      id = await db.createEvent(actor, p.data.organizer_id, r.row, dists);
+      break;
+    } catch (e) {
+      if (autoCode && (e as Error).message === "CODE_TAKEN" && attempt < 5) { r.row.code = genCode(5); continue; }
+      return { error: friendlyError(e) };
+    }
   }
-  redirect(`/org/${p.data.organizer_id}/events/${id}?created=1`);
+  // Optional banner, already shrunk on the phone.
+  const banner = form.get("banner");
+  let note = "";
+  if (banner instanceof File && banner.size > 0) {
+    let saved: { path: string; url: string } | null = null;
+    try {
+      saved = await saveImage(`event-banners/${id}`, banner, actor.id);
+      await db.setBanner(actor, id, saved.url);
+    } catch {
+      if (saved) await deleteFile(saved.path).catch(() => {});
+      note = "&banner=failed";
+    }
+  }
+  if (form.get("submit_now") === "on") {
+    try { await db.setEventStatus(actor, id, "pending_approval", null); } catch { /* stays a draft; the page shows what's missing */ }
+  }
+  redirect(`/org/${p.data.organizer_id}/events/${id}?created=1${note}`);
 }
 
 export async function updateEvent(_: OrgState, form: FormData): Promise<OrgState> {

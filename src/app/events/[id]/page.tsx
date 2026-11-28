@@ -10,6 +10,8 @@ import { C, getDoc, getEventForViewer, getEventRoutes, getOrganizer, pairId, typ
 import { thDate } from "@/lib/format";
 import { COMP_TYPE_TH, EVENT_STATUS_TH, EVENT_STATUS_TONE, EVENT_TYPE_TH } from "@/components/status";
 import { RegisterForm } from "./register-form";
+import { ShareQr } from "@/components/share-qr";
+import { absoluteUrl, qrSvg } from "@/lib/qr";
 
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
   requireConfigured();
@@ -31,6 +33,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const regOpen = ["published", "ongoing"].includes(e.status) && now >= Date.parse(e.reg_start_at) && now <= Date.parse(e.reg_end_at);
   const full = e.max_participants !== null && Number(count ?? 0) >= e.max_participants;
   const reg = myReg && myReg.status === "registered" ? { id: myReg.id, reg_no: myReg.reg_no, event_distances: { label: distances.find((d) => d.distance_id === myReg.distance_id)?.label ?? "" } } : null;
+  const shareUrl = await absoluteUrl(`/events/${id}`);
+  const shareSvg = await qrSvg(shareUrl);
   const canRun = reg && ["published", "registration_closed", "ongoing"].includes(e.status) && now <= Date.parse(e.end_at);
 
   return (
@@ -105,6 +109,14 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           ) : (
             <RegisterForm eventId={id} distances={distances.map((d) => ({ ...d, registered: Number(d.registered) }))} />
           )}
+          <details className="group border-t border-line pt-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between font-semibold">
+              แชร์กิจกรรม <span className="text-sm font-normal text-muted">QR code · ลิงก์</span>
+            </summary>
+            <div className="pt-4">
+              <ShareQr url={shareUrl} title={e.name} text={`ชวนสมัคร "${e.name}" สมัครฟรีที่ Wing`} svg={shareSvg} fileName={`event-${e.code}`} />
+            </div>
+          </details>
         </aside>
       </main>
     </div>

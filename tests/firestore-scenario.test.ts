@@ -165,7 +165,9 @@ describe("Firestore data layer scenario", () => {
     }, [2]);
     const e = await dbm.getEvent(raceId);
     const d = e!.distances[0].id;
-    await dbm.setEventStatus(owner, raceId, "pending_approval", null).catch((x) => expect(x.message).toBe("ROUTE_MISSING"));
+    // A route is optional: an on-site event can be submitted without one.
+    await dbm.setEventStatus(owner, raceId, "pending_approval", null);
+    expect((await dbm.getEvent(raceId))!.status).toBe("pending_approval");
     expect(await code(dbm.saveRoute(owner, raceId, d, [{ lat: 13.75, lng: 100.5 }], []))).toBe("ROUTE_TOO_SHORT");
     await dbm.saveRoute(owner, raceId, d, [{ lat: 13.75, lng: 100.5 }, { lat: 13.77, lng: 100.5 }], [{ name: "Far", lat: 13.9, lng: 100.9, radius_m: 50 }]);
     await dbm.setEventStatus(owner, raceId, "pending_approval", null);

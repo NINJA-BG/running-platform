@@ -11,6 +11,8 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { addDistance, removeDistance, setEventStatus, updateEvent } from "@/app/actions/org";
 import { EVENT_STATUS_TH, EVENT_STATUS_TONE, RESULT_STATUS_TH } from "@/components/status";
 import { isoToBangkokLocal, km, thDate } from "@/lib/format";
+import { ShareQr } from "@/components/share-qr";
+import { absoluteUrl, qrSvg } from "@/lib/qr";
 
 const NEXT: Record<string, [string, string, string?][]> = {
   draft: [["pending_approval", "ส่งให้ Admin อนุมัติ"]],
@@ -21,7 +23,7 @@ const NEXT: Record<string, [string, string, string?][]> = {
   completed: [["archived", "เก็บถาวร"]],
 };
 
-export default async function ManageEvent({ params, searchParams }: { params: Promise<{ orgId: string; id: string }>; searchParams: Promise<{ tab?: string; ok?: string; error?: string; created?: string; q?: string }> }) {
+export default async function ManageEvent({ params, searchParams }: { params: Promise<{ orgId: string; id: string }>; searchParams: Promise<{ tab?: string; ok?: string; error?: string; created?: string; q?: string; banner?: string }> }) {
   const { orgId, id } = await params;
   await requireOrgMember(orgId);
   const sp = await searchParams;
@@ -34,6 +36,9 @@ export default async function ManageEvent({ params, searchParams }: { params: Pr
   const routeOf = new Map(routes.map((r) => [r.distance_id, r.checkpoints.length]));
   const loc = e.location;
   const tabs = [["details", "รายละเอียด"], ["distances", `ระยะและเส้นทาง (${dists.length})`], ["participants", "ผู้สมัคร"], ["results", "ผลการแข่งขัน"]] as const;
+  const shareUrl = await absoluteUrl(`/events/${id}`);
+  const shareSvg = await qrSvg(shareUrl);
+  const isPublic = ["published", "registration_closed", "ongoing", "completed", "archived"].includes(e.status);
   const editable = ["draft", "pending_approval", "published", "registration_closed", "ongoing"].includes(e.status);
 
   return (
@@ -43,7 +48,8 @@ export default async function ManageEvent({ params, searchParams }: { params: Pr
           <Badge tone={EVENT_STATUS_TONE[e.status]}>{EVENT_STATUS_TH[e.status]}</Badge>
           {["published", "registration_closed", "ongoing", "completed", "archived"].includes(e.status) && <Link href={`/events/${id}`} className="text-sm text-royal">ดูหน้าสาธารณะ</Link>}
         </>} />
-      {sp.created && <div className="mb-4"><Alert dark={false} tone="ok">สร้างกิจกรรมเป็นร่างแล้ว ตรวจระยะ{e.event_type === "onsite" ? " วาดเส้นทาง" : ""} แล้วกด “ส่งให้ Admin อนุมัติ”</Alert></div>}
+      {sp.created && <div className="mb-4"><Alert dark={false} tone="ok">{e.status === "pending_approval" ? "สร้างกิจกรรมและส่งให้ Admin อนุมัติแล้ว ระบบจะแจ้งเตือนเมื่ออนุมัติ" : "สร้างกิจกรรมเป็นร่างแล้ว ตรวจรายละเอียดแล้วกด “ส่งให้ Admin อนุมัติ”"}</Alert></div>}
+      {sp.banner === "failed" && <div className="mb-4"><Alert dark={false} tone="warn">อัปโหลดแบนเนอร์ไม่สำเร็จ ลองอัปโหลดใหม่ด้านล่าง</Alert></div>}
       {sp.ok && <div className="mb-4"><Alert dark={false} tone="ok">{sp.ok}</Alert></div>}
       {sp.error && <div className="mb-4"><Alert dark={false} tone="bad">{sp.error}</Alert></div>}
       {e.status === "draft" && e.reject_reason && <div className="mb-4"><Alert dark={false} tone="warn">Admin ส่งกลับให้แก้ไข: {e.reject_reason}</Alert></div>}
@@ -67,6 +73,14 @@ export default async function ManageEvent({ params, searchParams }: { params: Pr
 
       {tab === "details" && (
         <div className="flex flex-col gap-4">
+          <section aria-labelledby="share-h" className="grid gap-4 rounded-2xl border border-line-light bg-white p-4 sm:grid-cols-[1fr_280px]">
+            <div>
+              <h2 id="share-h" className="font-semibold">แชร์กิจกรรม</h2>
+              <p className="mt-1 text-sm text-slate-muted">ให้นักวิ่งสแกน QR หรือกดลิงก์เพื่อเปิดหน้าสมัคร พิมพ์ QR ติดหน้างานหรือโพสต์ลงโซเชียลได้</p>
+              {!isPublic && <p className="mt-2 text-sm text-warn">ลิงก์จะเปิดได้เมื่อ Admin อนุมัติกิจกรรมแล้ว</p>}
+            </div>
+            <ShareQr light url={shareUrl} title={e.name} text={`ชวนสมัคร "${e.name}" สมัครฟรีที่ Wing`} svg={shareSvg} fileName={`event-${e.code}`} />
+          </section>
           <BannerUpload eventId={id} url={e.banner_url} />
           {editable ? (
             <EventForm action={updateEvent} orgId={orgId} categories={cats} isNew={false} locked={e.status !== "draft"}
@@ -87,7 +101,7 @@ export default async function ManageEvent({ params, searchParams }: { params: Pr
                   <tr key={d.distance_id} className="border-t border-[#eef1f6]">
                     <td className="px-5 py-3 font-medium">{d.label} <span className="text-xs text-slate-muted">({km(d.distance_m, 2)} กม.)</span></td>
                     <td className="px-3 py-3">{d.registered}{d.max_participants ? ` / ${d.max_participants}` : ""}</td>
-                    <td className="px-3 py-3">{routeOf.has(d.distance_id) ? <span className="text-ok">มีแล้ว · Checkpoint {routeOf.get(d.distance_id)} จุด</span> : e.event_type === "onsite" ? <span className="text-bad">ยังไม่มี (จำเป็น)</span> : <span className="text-slate-muted">ไม่จำเป็นสำหรับ Virtual</span>}</td>
+                    <td className="px-3 py-3">{routeOf.has(d.distance_id) ? <span className="text-ok">มีแล้ว · Checkpoint {routeOf.get(d.distance_id)} จุด</span> : <span className="text-slate-muted">ไม่มี (ไม่บังคับ)</span>}</td>
                     <td className="px-5 py-3 text-right">
                       <Link href={`${base}/route/${d.distance_id}`} className="mr-3 text-royal">{routeOf.has(d.distance_id) ? "แก้เส้นทาง" : "วาดเส้นทาง"}</Link>
                       {Number(d.registered) === 0 && (

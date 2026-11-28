@@ -1,4 +1,5 @@
 "use server";
+import { saveImage } from "@/lib/storage";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -32,7 +33,7 @@ const groupSchema = z.object({
 });
 
 export async function createGroup(_: GroupState, form: FormData): Promise<GroupState> {
-  const parsed = groupSchema.safeParse(Object.fromEntries(form));
+  const parsed = groupSchema.safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { actor } = await me("/app/groups");
   const target = Number(parsed.data.target);
@@ -48,6 +49,14 @@ export async function createGroup(_: GroupState, form: FormData): Promise<GroupS
     id = g!.id;
   } catch (e) {
     return { error: friendlyError(e) };
+  }
+  // Optional group photo (shrunk on the phone first). A failed photo doesn't block the group.
+  const photo = form.get("photo");
+  if (photo instanceof File && photo.size > 0) {
+    try {
+      const { url } = await saveImage(`group-photos/${id}`, photo, actor.id);
+      await db.setGroupPhoto(actor, id, url);
+    } catch { /* group still created */ }
   }
   redirect(`/app/groups/${id}?created=1`);
 }
