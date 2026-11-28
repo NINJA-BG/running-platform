@@ -65,7 +65,7 @@ export async function startSession(actor: Actor, opts: { registrationId: string 
 // Import a run recorded on a watch / another app (GPX, TCX, FIT parsed on the phone).
 // Every point goes through the same server checks as live GPS. Gaps over 60 s count as pauses.
 // Runs counted toward an event are flagged "imported" so the organizer checks them before they're verified.
-export async function importRun(actor: Actor, input: { points: unknown; sport?: string | null; registrationId?: string | null; source?: string | null }) {
+export async function importRun(actor: Actor, input: { points: unknown; sport?: string | null; registrationId?: string | null; source?: string | null; dedupeKey?: string | null; name?: string | null }) {
   const raw = Array.isArray(input.points) ? input.points : [];
   if (raw.length < 2 || raw.length > 20000) fail("BAD_FILE");
   type P = { t: number; lat: number; lng: number; alt: number | null; hr: number | null };
@@ -83,7 +83,7 @@ export async function importRun(actor: Actor, input: { points: unknown; sport?: 
   if (end - start > 24 * 3600e3) fail("IMPORT_TOO_LONG");
 
   // Same file twice → same id.
-  const id = "imp-" + createHash("sha256").update(`${actor.id}:${start}:${end}:${pts.length}`).digest("hex").slice(0, 24);
+  const id = "imp-" + createHash("sha256").update(input.dedupeKey ? `${actor.id}:${input.dedupeKey}` : `${actor.id}:${start}:${end}:${pts.length}`).digest("hex").slice(0, 24);
   if ((await ref(C.sessions, id).get()).exists) fail("ALREADY_IMPORTED");
 
   let eventId: string | null = null, distanceId: string | null = null;
@@ -122,7 +122,7 @@ export async function importRun(actor: Actor, input: { points: unknown; sport?: 
     valid_points: st.validPoints, total_points: st.totalPoints, last_seq: st.lastSeq, max_gap_seconds: Math.round(st.maxGapSeconds),
     flags: [], last_valid: st.lastValid, last_valid_t: st.lastValid?.t ?? null,
     chunk_no: Math.max(0, Math.ceil(stored.length / CHUNK_MAX) - 1), chunk_len: stored.length % CHUNK_MAX || CHUNK_MAX,
-    path: null, splits: [], checkpoints_passed: [], feel: null, note: null,
+    path: null, splits: [], checkpoints_passed: [], feel: null, note: input.name ? String(input.name).slice(0, 200) : null,
     client_info: `import:${String(input.source ?? "file").slice(0, 40)}`, created_at: nowIso(),
   } satisfies RunSession);
   for (let i = 0, n = 0; i < stored.length; i += CHUNK_MAX, n++) batch.set(chunksOf(id).doc(chunkId(n)), { points: stored.slice(i, i + CHUNK_MAX) });

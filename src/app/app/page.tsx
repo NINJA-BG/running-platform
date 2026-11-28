@@ -1,4 +1,4 @@
-import { kickScheduler } from "@/lib/scheduler";
+import { kickScheduler, kickStrava } from "@/lib/scheduler";
 import { RunEventButton } from "@/components/run-event-button";
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
@@ -13,6 +13,7 @@ export const metadata = { title: "หน้าหลัก" };
 export default async function RunnerHome() {
   kickScheduler();
   const user = await requireUser();
+  kickStrava({ id: user.id, role: user.role });
   const [stats, regs, sessions, unread, active] = await Promise.all([
     runnerStats(user.id),
     myRegistrations(user.id),

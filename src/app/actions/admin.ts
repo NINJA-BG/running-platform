@@ -76,3 +76,18 @@ export async function saveReminders(form: FormData) {
   revalidatePath(backTo);
   back(backTo, "ok", "บันทึกเวลาแจ้งเตือนแล้ว");
 }
+
+export async function enableStravaWebhook() {
+  const backTo = "/admin/integrations";
+  const { user } = await me(backTo);
+  if (user.role !== "admin") back(backTo, "error", "เฉพาะผู้ดูแลระบบ");
+  const { subscribe } = await import("@/lib/strava");
+  const { absoluteUrl } = await import("@/lib/qr");
+  try {
+    await subscribe(await absoluteUrl("/api/strava/webhook"));
+  } catch (e) {
+    back(backTo, "error", friendlyError(e));
+  }
+  revalidatePath(backTo);
+  back(backTo, "ok", "เปิดซิงก์อัตโนมัติกับ Strava แล้ว");
+}

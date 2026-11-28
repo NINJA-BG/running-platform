@@ -7,18 +7,23 @@ import { duration, km, pace, thDate } from "@/lib/format";
 import { toggleSetting } from "@/app/actions/me";
 import { ProfileForm } from "./profile-form";
 import { AvatarPicker } from "./avatar";
+import { StravaCard } from "./strava-card";
+import { getLink } from "@/lib/strava";
+import { stravaConfigured } from "@/lib/config";
 
 export const metadata = { title: "ฉัน" };
 
-export default async function Me() {
+export default async function Me({ searchParams }: { searchParams: Promise<{ strava?: string }> }) {
+  const sp = await searchParams;
   const user = await requireUser("/app/me");
   const p = user.profile;
-  const [s, ach, results, followers, following] = await Promise.all([
+  const [s, ach, results, followers, following, strava] = await Promise.all([
     runnerStats(user.id),
     userAchievements(user.id),
     myResults(user.id),
     count(col(C.follows).where("followee_id", "==", user.id)),
     count(col(C.follows).where("follower_id", "==", user.id)),
+    getLink(user.id),
   ]);
   const ps = { followers, following };
   const done = results.filter((r) => r.completed).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
@@ -52,6 +57,7 @@ export default async function Me() {
           <Link href="/app/notifications?tab=settings" className="flex h-10 items-center justify-center rounded-full border border-line-2 text-[13px]">ตั้งค่าแจ้งเตือน</Link>
         </div>
 
+        <StravaCard configured={stravaConfigured()} link={strava ? { name: strava.athlete_name, lastSync: strava.last_sync_at } : null} status={sp.strava ?? null} />
         <section aria-label="สถิติรวม" className="grid grid-cols-2 gap-2.5">
           <Stat label="กิจกรรมที่เข้าร่วม" value={s.events} />
           <Stat label="ระยะรวม" value={km(s.distance_m, 1)} unit="กม." />

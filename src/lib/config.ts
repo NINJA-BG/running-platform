@@ -31,6 +31,8 @@ export function hasServiceAccount() {
   );
 }
 
+export const stravaConfigured = () => Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET);
+
 export type ConfigItem = { key: string; label: string; required: boolean; present: boolean; where: string; purpose: string };
 
 // Server-only: lists every setting and whether it is present (never the value).
@@ -48,6 +50,8 @@ export function configChecklist(): ConfigItem[] {
     { key: "NEXT_PUBLIC_FIREBASE_VAPID_KEY", label: "Web Push certificate (VAPID key)", required: false, present: has("NEXT_PUBLIC_FIREBASE_VAPID_KEY"), where: "ไม่บังคับ: ถ้าไม่ใส่จะใช้กุญแจมาตรฐานของ Firebase", purpose: "สมัครรับแจ้งเตือนเด้งบนมือถือ" },
     { key: "CRON_SECRET", label: "Cron secret", required: false, present: has("CRON_SECRET"), where: "ไม่บังคับ: GitHub Actions ยืนยันตัวด้วย OIDC token ของ GitHub อยู่แล้ว", purpose: "ใช้เมื่อเรียก /api/cron จากบริการอื่นที่ไม่ใช่ GitHub" },
     { key: "NEXT_PUBLIC_MAPBOX_TOKEN", label: "Mapbox public token", required: false, present: has("NEXT_PUBLIC_MAPBOX_TOKEN"), where: "account.mapbox.com › Tokens", purpose: "แผนที่และการวาดเส้นทาง (ไม่มีจะแสดงเส้นทางแบบเส้นอย่างเดียว)" },
+    { key: "STRAVA_CLIENT_ID", label: "Strava Client ID", required: false, present: has("STRAVA_CLIENT_ID"), where: "strava.com/settings/api › Client ID", purpose: "เชื่อม Strava เพื่อดึงการวิ่งจากนาฬิกาอัตโนมัติ" },
+    { key: "STRAVA_CLIENT_SECRET", label: "Strava Client Secret", required: false, present: has("STRAVA_CLIENT_SECRET"), where: "strava.com/settings/api › Client Secret (เก็บเป็นความลับ)", purpose: "ใช้คู่กับ Client ID" },
     { key: "NEXT_PUBLIC_SITE_URL", label: "Site URL", required: false, present: has("NEXT_PUBLIC_SITE_URL"), where: "URL ที่ deploy เช่น https://run.example.com", purpose: "ลิงก์แชร์และลิงก์ในการแจ้งเตือน" },
   ];
 }
