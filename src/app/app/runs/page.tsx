@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getEvent, getGroup, mySessions, runnerStats } from "@/lib/db";
+import { sportLabel, workoutLabel } from "@/lib/sports";
 import { PageHead } from "@/components/page-head";
 import { Empty, Stat } from "@/components/ui";
 import { duration, km, pace, thDate } from "@/lib/format";
@@ -14,7 +15,7 @@ export default async function RunsPage() {
     Promise.all([...new Set(runs.map((r) => r.event_id).filter(Boolean) as string[])].map(getEvent)),
     Promise.all([...new Set(runs.map((r) => r.group_id).filter(Boolean) as string[])].map(getGroup)),
   ]);
-  const name = (r: (typeof runs)[number]) => events.find((e) => e?.id === r.event_id)?.name ?? groups.find((g) => g?.id === r.group_id)?.name ?? "วิ่งส่วนตัว";
+  const name = (r: (typeof runs)[number]) => events.find((e) => e?.id === r.event_id)?.name ?? groups.find((g) => g?.id === r.group_id)?.name ?? `${sportLabel(r.sport)}ส่วนตัว`;
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 pb-6">
       <PageHead title="ประวัติการวิ่ง" />
@@ -29,7 +30,7 @@ export default async function RunsPage() {
             <Link key={r.id} href={`/app/runs/${r.id}`} className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-3">
               <div className="min-w-0">
                 <p className="truncate font-semibold">{name(r)}</p>
-                <p className="text-xs text-muted">{thDate(r.started_at, true)} · {duration(r.moving_seconds)} · {pace(r.moving_seconds / (Number(r.distance_m) / 1000))} /กม.</p>
+                <p className="text-xs text-muted">{sportLabel(r.sport)}{workoutLabel(r.sport, r.run_type) ? ` · ${workoutLabel(r.sport, r.run_type)}` : ""} · {thDate(r.started_at, true)} · {duration(r.moving_seconds)} · {pace(r.moving_seconds / (Number(r.distance_m) / 1000))} /กม.</p>
               </div>
               <p className="shrink-0 font-display text-xl font-semibold">{km(r.distance_m)}<span className="ml-1 text-xs font-normal text-muted">กม.</span></p>
             </Link>

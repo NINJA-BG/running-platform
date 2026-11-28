@@ -7,7 +7,7 @@ export const metadata = { title: "สมัครเป็นผู้จัด�
 export default async function NewOrg() {
   await requireUser("/org/new");
   return (
-    <main className="theme-staff min-h-dvh px-5 py-10">
+    <main className="theme-staff min-h-app px-5 py-10">
       <div className="mx-auto flex max-w-lg flex-col gap-5">
         <Link href="/app" className="text-sm text-royal">← กลับหน้านักวิ่ง</Link>
         <div>

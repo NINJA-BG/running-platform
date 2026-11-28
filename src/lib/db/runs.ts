@@ -3,6 +3,7 @@ import { db } from "@/lib/firebase/admin";
 import { C, col, ref, getDoc, list, newId, nowIso, fail, audit, pairId, txGet, type WithId } from "./core";
 import { getProfile, isFriend, notify, profileMap, type Actor } from "./users";
 import { getEvent, getRoute, isEventStaff, canSeeEvent } from "./events";
+import { isSport, validWorkout, type SportId } from "@/lib/sports";
 import { ageGroup, finishFlags, ingest, parseBatch, passedCheckpoints, simplify, splits, timedStatus, trimEnds, validLine, type IngestState } from "@/lib/run-engine";
 import { ACHIEVEMENTS, type EventDoc, type GroupMember, type LatLng, type Profile, type RaceResult, type Registration, type RunPhoto, type RunSession, type StoredPoint } from "./types";
 
@@ -18,12 +19,17 @@ export async function activeSession(uid: string) {
   return rows.sort((a, b) => b.started_at.localeCompare(a.started_at))[0] ?? null;
 }
 
-export async function startSession(actor: Actor, opts: { registrationId: string | null; groupId: string | null; client: string | null }) {
+export async function startSession(actor: Actor, opts: { registrationId: string | null; groupId: string | null; client: string | null; sport?: string | null; runType?: string | null }) {
   const regId = opts.registrationId || null;
   const groupId = opts.groupId || null;
   const open = await list<RunSession>(col(C.sessions).where("user_id", "==", actor.id).where("status", "in", ["active", "paused"]));
   const same = open.filter((s) => s.registration_id === regId && s.group_id === groupId).sort((a, b) => b.started_at.localeCompare(a.started_at))[0];
-  if (same) return same.id;
+  const sport: SportId = isSport(opts.sport) ? opts.sport : "run";
+  const runType = validWorkout(sport, opts.runType);
+  if (same) {
+    if (same.sport !== sport || same.run_type !== runType) await ref(C.sessions, same.id).update({ sport, run_type: runType });
+    return same.id;
+  }
 
   let eventId: string | null = null;
   let distanceId: string | null = null;
@@ -46,7 +52,7 @@ export async function startSession(actor: Actor, opts: { registrationId: string 
   const id = newId();
   batch.set(ref(C.sessions, id), {
     user_id: actor.id, registration_id: regId, event_id: eventId, distance_id: distanceId, group_id: groupId,
-    status: "active", started_at: now, finished_at: null, distance_m: 0, moving_seconds: 0, elapsed_seconds: 0,
+    sport, run_type: runType, status: "active", started_at: now, finished_at: null, distance_m: 0, moving_seconds: 0, elapsed_seconds: 0,
     valid_points: 0, total_points: 0, last_seq: 0, max_gap_seconds: 0, flags: [], last_valid: null, last_valid_t: null,
     chunk_no: 0, chunk_len: 0, path: null, splits: [], checkpoints_passed: [], feel: null, note: null,
     client_info: opts.client?.slice(0, 200) ?? null, created_at: now,

@@ -1,69 +1,55 @@
 import { nowMs } from "@/lib/time";
-import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { getEvent, getGroup, getPrefs, getRegistration, isGroupMember, myGroups, myRegistrations } from "@/lib/db";
-import { getDoc, C, type RaceResult } from "@/lib/db";
-import { PageHead } from "@/components/page-head";
-import { RunTracker, type RunContext } from "./run-tracker";
+import { C, getDoc, getEvent, getGroup, getPrefs, getRegistration, getRoute, isGroupMember, myGroups, myRegistrations, type RaceResult } from "@/lib/db";
+import { RunTracker, type RunChoice, type RunContext } from "./run-tracker";
 
 export const metadata = { title: "วิ่ง" };
 
 export default async function RunPage({ searchParams }: { searchParams: Promise<{ registration?: string; group?: string; free?: string }> }) {
   const user = await requireUser("/app/run");
   const sp = await searchParams;
-  const prefs = await getPrefs(user.id);
+  const now = nowMs();
+  const [prefs, allRegs, allGroups] = await Promise.all([getPrefs(user.id), myRegistrations(user.id), myGroups(user.id)]);
   const alerts = { km: prefs.km_split, vibrate: prefs.vibrate, goal: prefs.goal };
 
-  let ctx: RunContext | null = null;
+  // What this run can count towards (shown in the "record for" menu).
+  const choices: RunChoice[] = [
+    { href: "/app/run", title: "บันทึกส่วนตัว", sub: "เก็บเป็นประวัติ ไม่นับเข้างานใด", kind: "free" },
+    ...allRegs
+      .filter((r) => r.status === "registered" && r.distance && ["published", "registration_closed", "ongoing"].includes(r.event.status) && Date.parse(r.event.start_at) - (r.event.event_type === "onsite" ? 2 * 3600e3 : 0) <= now && Date.parse(r.event.end_at) >= now)
+      .map((r) => ({ href: `/app/run?registration=${r.id}`, title: r.event.name, sub: `${r.distance!.label} · ผลนับเข้างานนี้`, kind: "registration" as const })),
+    ...allGroups
+      .filter((g) => Math.abs(Date.parse(g.start_at) - now) <= 12 * 3600e3)
+      .map((g) => ({ href: `/app/run?group=${g.id}`, title: g.name, sub: "วิ่งกลุ่ม · ผลขึ้นในสรุปกลุ่ม", kind: "group" as const })),
+  ];
+
+  let ctx: RunContext = { kind: "free", id: null, title: "บันทึกส่วนตัว", subtitle: "ไม่นับเข้างานใด", targetM: null, accumulate: false, priorM: 0, href: "/app/run" };
+  let planned: [number, number][] = [];
+  let checkpoints: { lat: number; lng: number; name: string }[] = [];
+  let notice: string | null = null;
+
   if (sp.registration) {
     const r = await getRegistration(sp.registration);
     const ev = r && r.user_id === user.id && r.status === "registered" ? await getEvent(r.event_id) : null;
     const d = ev?.distances.find((x) => x.id === r!.distance_id);
     if (r && ev && d) {
-      const res = await getDoc<RaceResult>(C.results, r.id);
+      const [res, route] = await Promise.all([getDoc<RaceResult>(C.results, r.id), getRoute(d.id)]);
       ctx = {
         kind: "registration", id: r.id, title: ev.name, subtitle: `${d.label} · ${ev.competition_type === "distance" ? "สะสมระยะ" : "Race"}`,
         targetM: d.distance_m, accumulate: ev.competition_type === "distance", priorM: ev.competition_type === "distance" ? Number(res?.distance_m ?? 0) : 0,
+        href: `/app/run?registration=${r.id}`,
       };
-    }
+      if (route) {
+        planned = route.path.map((p) => [p.lng, p.lat]);
+        checkpoints = route.checkpoints.map((c) => ({ lat: c.lat, lng: c.lng, name: c.name }));
+      }
+      if (!choices.some((c) => c.href === ctx.href)) notice = `ยังไม่ถึงช่วงเวลาวิ่งของ ${ev.name} (${new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(ev.start_at))})`;
+    } else notice = "ไม่พบการสมัครนี้ บันทึกเป็นการวิ่งส่วนตัวแทน";
   } else if (sp.group) {
     const g = (await isGroupMember(user.id, sp.group)) ? await getGroup(sp.group) : null;
-    if (g) ctx = { kind: "group", id: g.id, title: g.name, subtitle: "วิ่งกลุ่ม", targetM: g.target_m, accumulate: false, priorM: 0 };
-  } else if (sp.free) {
-    ctx = { kind: "free", id: null, title: "วิ่งส่วนตัว", subtitle: "ไม่นับเข้างานใด", targetM: null, accumulate: false, priorM: 0 };
+    if (g) ctx = { kind: "group", id: g.id, title: g.name, subtitle: "วิ่งกลุ่ม", targetM: g.target_m, accumulate: false, priorM: 0, href: `/app/run?group=${g.id}` };
+    else notice = "คุณยังไม่ได้อยู่ในกลุ่มนี้";
   }
 
-  if (!ctx) {
-    const now = nowMs();
-    const [allRegs, allGroups] = await Promise.all([myRegistrations(user.id), myGroups(user.id)]);
-    const regs = allRegs
-      .filter((r) => r.status === "registered" && ["published", "registration_closed", "ongoing"].includes(r.event.status) && Date.parse(r.event.start_at) <= now && Date.parse(r.event.end_at) >= now)
-      .map((r) => ({ id: r.id, events: { name: r.event.name }, event_distances: { label: r.distance?.label ?? "" } }));
-    const groups = allGroups
-      .filter((g) => Math.abs(Date.parse(g.start_at) - now) <= 12 * 3600e3)
-      .map((g) => ({ group_runs: { id: g.id, name: g.name } }));
-    return (
-      <main className="mx-auto flex max-w-xl flex-col gap-3 pb-8">
-        <PageHead title="วิ่งให้อะไร?" back="/app" />
-        <div className="flex flex-col gap-3 px-5">
-          {regs.map((r) => (
-            <Link key={r.id} href={`/app/run?registration=${r.id}`} className="rounded-2xl border border-lime bg-lime-soft p-4">
-              <p className="font-semibold">{r.events.name}</p><p className="text-sm text-soft">{r.event_distances.label} · ผลนับเข้างานนี้</p>
-            </Link>
-          ))}
-          {groups.map((g) => (
-            <Link key={g.group_runs.id} href={`/app/run?group=${g.group_runs.id}`} className="rounded-2xl border border-line bg-card p-4">
-              <p className="font-semibold">{g.group_runs.name}</p><p className="text-sm text-muted">วิ่งกลุ่ม · ผลขึ้นในสรุปกลุ่ม</p>
-            </Link>
-          ))}
-          <Link href="/app/run?free=1" className="rounded-2xl border border-line bg-card p-4">
-            <p className="font-semibold">วิ่งส่วนตัว</p><p className="text-sm text-muted">บันทึกเป็นประวัติ ไม่นับเข้างานใด</p>
-          </Link>
-          <p className="text-xs text-muted">งานที่ยังไม่ถึงวันวิ่ง จะเลือกได้เมื่อถึงช่วงเวลาของงาน</p>
-        </div>
-      </main>
-    );
-  }
-
-  return <RunTracker ctx={ctx} alerts={alerts} />;
+  return <RunTracker ctx={ctx} alerts={alerts} choices={choices} planned={planned} checkpoints={checkpoints} notice={notice} />;
 }

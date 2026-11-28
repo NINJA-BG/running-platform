@@ -13,7 +13,7 @@ export default async function GroupInvite({ params }: { params: Promise<{ code: 
   if (!user) redirect(`/login?next=/g/${code}`);
   const g = /^[A-Za-z0-9]{4}$/.test(code) ? await findGroupByCode(code) : null;
   return (
-    <div className="theme-runner min-h-dvh">
+    <div className="theme-runner min-h-app">
       <PublicHeader />
       <main className="mx-auto flex max-w-md flex-col gap-4 px-5 py-10">
         <h1 className="font-display text-2xl font-semibold">คำเชิญวิ่งกลุ่ม</h1>

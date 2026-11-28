@@ -35,6 +35,17 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Installed on the iPhone home screen the app draws under the status bar (black-translucent).
+   Push content below it; full-screen layers (the run screen) handle the safe area themselves. */
+html {
+  background: var(--color-ink);
+}
+body {
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
 .theme-runner {
   background: var(--color-ink);
   color: var(--color-paper);
@@ -59,4 +70,9 @@ body {
   .no-print {
     display: none !important;
   }
+}
+
+/* Full-height page that does not overflow because of the status-bar padding above. */
+@utility min-h-app {
+  min-height: calc(100dvh - env(safe-area-inset-top));
 }

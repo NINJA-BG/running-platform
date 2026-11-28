@@ -95,9 +95,9 @@ export default async function RunnerHome() {
           const done = Number(res?.distance_m ?? 0);
           const pct = Math.min(100, Math.round((done / r.event_distances.distance_m) * 100));
           return (
-            <Link key={r.id} href={`/events/${r.events.id}`} className="flex flex-col gap-2.5 rounded-2xl border border-line bg-card px-4 py-3.5">
+            <div key={r.id} className="flex flex-col gap-2.5 rounded-2xl border border-line bg-card px-4 py-3.5">
               <div className="flex items-center justify-between gap-2">
-                <div><p className="font-semibold">{r.events.name}</p><p className="text-xs text-muted">{r.event_distances.label} · ถึง {thDate(r.events.end_at)} · {r.reg_no}</p></div>
+                <Link href={`/events/${r.events.id}`} className="min-w-0"><p className="font-semibold">{r.events.name}</p><p className="text-xs text-muted">{r.event_distances.label} · ถึง {thDate(r.events.end_at)} · {r.reg_no}</p></Link>
                 {res?.completed && <span className="rounded-full bg-lime px-2.5 py-0.5 text-xs font-semibold text-ink">ครบแล้ว</span>}
               </div>
               {r.events.competition_type === "distance" && (
@@ -106,7 +106,10 @@ export default async function RunnerHome() {
                   <span className="text-[13px] text-muted">{km(done, 1)} / {km(r.event_distances.distance_m, 1)} กม.</span>
                 </div>
               )}
-            </Link>
+              {canRunNow(r.events) && !res?.completed && (
+                <Link href={`/app/run?registration=${r.id}`} className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-lime text-sm font-semibold text-ink">▶ วิ่งงานนี้</Link>
+              )}
+            </div>
           );
         })}
       </section>
@@ -125,4 +128,10 @@ export default async function RunnerHome() {
       )}
     </main>
   );
+}
+
+function canRunNow(e: { start_at: string; end_at: string; event_type: string; status: string }) {
+  const now = Date.now();
+  const early = e.event_type === "onsite" ? 2 * 3600e3 : 0;
+  return ["published", "registration_closed", "ongoing"].includes(e.status) && now >= Date.parse(e.start_at) - early && now <= Date.parse(e.end_at);
 }

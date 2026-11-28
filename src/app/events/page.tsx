@@ -32,7 +32,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
     }
   }
   return (
-    <div className="theme-runner min-h-dvh">
+    <div className="theme-runner min-h-app">
       <PublicHeader />
       <main className="mx-auto flex max-w-5xl flex-col gap-5 px-5 py-8">
         <div>

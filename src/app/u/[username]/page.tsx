@@ -23,7 +23,7 @@ export default async function PublicProfile({ params }: { params: Promise<{ user
   const p = { ...view.profile, user_id: view.profile.id };
   if (view.hidden) {
     return (
-      <div className="theme-runner min-h-dvh">
+      <div className="theme-runner min-h-app">
         <PublicHeader />
         <main className="mx-auto flex max-w-xl flex-col items-center gap-3 px-5 py-12 text-center">
           <Avatar url={p.avatar_url} name={p.display_name} size={96} />
@@ -56,7 +56,7 @@ export default async function PublicProfile({ params }: { params: Promise<{ user
   })));
   const isMe = me?.id === p.user_id;
   return (
-    <div className="theme-runner min-h-dvh">
+    <div className="theme-runner min-h-app">
       <PublicHeader />
       <main className="mx-auto flex max-w-xl flex-col gap-6 px-5 py-8">
         <section className="flex flex-col items-center gap-2 text-center">

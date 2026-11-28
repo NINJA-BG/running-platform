@@ -34,7 +34,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   const chip = (on: boolean) => `rounded-full border px-3.5 py-1.5 text-sm ${on ? "border-lime bg-lime-soft font-semibold text-lime" : "border-line text-muted"}`;
 
   return (
-    <div className="theme-runner min-h-dvh">
+    <div className="theme-runner min-h-app">
       <PublicHeader />
       <main className="mx-auto flex max-w-2xl flex-col gap-4 px-5 py-8">
         <div>

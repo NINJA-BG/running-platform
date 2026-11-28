@@ -18,7 +18,7 @@ export default async function Home() {
     }
   }
   return (
-    <div className="theme-runner min-h-dvh">
+    <div className="theme-runner min-h-app">
       <PublicHeader />
       <main className="mx-auto flex max-w-5xl flex-col gap-10 px-5 py-10">
         {!isFirebaseConfigured() && (

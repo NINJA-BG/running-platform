@@ -4,8 +4,8 @@ export type NavItem = { href: string; label: string; badge?: number; current?: b
 
 export function StaffShell({ title, subtitle, initial, nav, children, footer }: { title: string; subtitle: string; initial: string; nav: NavItem[]; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
-    <div className="theme-staff flex min-h-dvh flex-wrap">
-      <aside className="flex w-full flex-col gap-5 bg-navy px-4 py-5 text-[#e6ecfa] md:min-h-dvh md:w-60">
+    <div className="theme-staff flex min-h-app flex-wrap">
+      <aside className="flex w-full flex-col gap-5 bg-navy px-4 py-5 text-[#e6ecfa] md:min-h-app md:w-60">
         <div className="flex items-center gap-2.5 px-2">
           <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-lg bg-electric font-display font-bold text-white">{initial}</span>
           <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{title}</p><p className="text-xs text-[#a9b7d6]">{subtitle}</p></div>

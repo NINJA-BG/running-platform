@@ -34,7 +34,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const canRun = reg && ["published", "registration_closed", "ongoing"].includes(e.status) && now <= Date.parse(e.end_at);
 
   return (
-    <div className="theme-runner min-h-dvh">
+    <div className="theme-runner min-h-app">
       <PublicHeader />
       <main className="mx-auto grid max-w-5xl gap-6 px-5 py-8 lg:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-5">

@@ -20,7 +20,7 @@ export default async function Certificate({ params }: { params: Promise<{ id: st
   const lb = await leaderboard({ id: user.id, role: user.role }, r.event_id);
   const rank = lb.find((x) => x.user_id === user.id)?.rank;
   return (
-    <main className="flex min-h-dvh flex-col items-center gap-4 bg-[#e9ece8] px-4 py-8 print:bg-white print:p-0">
+    <main className="flex min-h-app flex-col items-center gap-4 bg-[#e9ece8] px-4 py-8 print:bg-white print:p-0">
       <article className="flex aspect-[1.414] w-full max-w-3xl flex-col justify-between rounded-2xl border-[10px] border-ink bg-paper p-8 text-ink print:rounded-none sm:p-12">
         <div className="flex items-start justify-between">
           <span className="inline-flex items-center gap-2 font-display text-lg font-extrabold italic"><WingMark size={18} />Wing</span>

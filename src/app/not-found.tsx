@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <main className="theme-runner flex min-h-dvh items-center justify-center p-6 text-center">
+    <main className="theme-runner flex min-h-app items-center justify-center p-6 text-center">
       <div className="flex max-w-sm flex-col items-center gap-3">
         <p className="font-display text-6xl font-extrabold italic text-lime">404</p>
         <h1 className="text-xl font-semibold">ไม่พบหน้านี้</h1>

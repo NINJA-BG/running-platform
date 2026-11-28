@@ -29,7 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@0,400;0,500;0,600;0,700;1,700;1,800&family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap"
         />
       </head>
-      <body className="min-h-dvh antialiased">
+      <body className="min-h-app antialiased">
         {children}
         <SwRegister />
       </body>

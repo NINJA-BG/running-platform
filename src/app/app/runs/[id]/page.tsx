@@ -7,6 +7,7 @@ import { Alert, Card } from "@/components/ui";
 import { RouteMap } from "@/components/route-map";
 import { duration, km, pace, thDate } from "@/lib/format";
 import { analyzeRun } from "@/lib/health";
+import { sportLabel, workoutLabel } from "@/lib/sports";
 import { FLAG_TH } from "@/components/status";
 import { Photos } from "./photos";
 import { FeelCheck } from "./feel";
@@ -44,7 +45,8 @@ export default async function RunSummary({ params, searchParams }: { params: Pro
   const dist = ev?.distances.find((d) => d.id === s.distance_id);
   const reg = regDoc && ev && dist ? { id: regDoc.id, events: { id: ev.id, name: ev.name, competition_type: ev.competition_type }, event_distances: dist } : null;
   const result = resultDoc ? { ...resultDoc, id: resultDoc.id } : null;
-  const title = reg?.events.name ?? group?.name ?? "วิ่งส่วนตัว";
+  const title = reg?.events.name ?? group?.name ?? `${sportLabel(s.sport)}ส่วนตัว`;
+  const kind = [sportLabel(s.sport), workoutLabel(s.sport, s.run_type)].filter(Boolean).join(" · ");
   const maxSplit = Math.max(...splits, 1), minSplit = Math.min(...splits, maxSplit);
   const fastest = Math.min(...splits);
   const photoList = photos.map((p) => ({ id: p.id, path: p.path, url: p.url }));
@@ -68,7 +70,7 @@ export default async function RunSummary({ params, searchParams }: { params: Pro
         <Card className="flex flex-col gap-2 bg-ink-2">
           {route ? <RouteMap lines={[{ coords: route.map((p) => [p.lng, p.lat] as [number, number]) }]} height={200} /> : <p className="py-6 text-center text-sm text-muted">ไม่มีเส้นทางให้แสดง</p>}
           <p className="font-display text-[22px] font-extrabold italic leading-tight">{title}</p>
-          <p className="text-xs text-muted">{thDate(s.started_at, true)}{reg ? ` · ${reg.event_distances.label}` : ""}</p>
+          <p className="text-xs text-muted">{kind} · {thDate(s.started_at, true)}{reg ? ` · ${reg.event_distances.label}` : ""}</p>
         </Card>
 
         <div className="grid grid-cols-2 gap-2.5">

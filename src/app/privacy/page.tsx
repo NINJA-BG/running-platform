@@ -4,7 +4,7 @@ export const metadata = { title: "นโยบายความเป็นส�
 
 export default function Privacy() {
   return (
-    <div className="theme-runner min-h-dvh">
+    <div className="theme-runner min-h-app">
       <PublicHeader />
       <main className="mx-auto flex max-w-2xl flex-col gap-4 px-5 py-10 leading-relaxed text-soft">
         <h1 className="font-display text-3xl font-semibold text-paper">นโยบายความเป็นส่วนตัวและเงื่อนไขการใช้งาน</h1>

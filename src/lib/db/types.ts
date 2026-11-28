@@ -92,6 +92,8 @@ export type RunSession = {
   event_id: string | null;
   distance_id: string | null;
   group_id: string | null;
+  sport: string;
+  run_type: string | null;
   status: SessionStatus;
   started_at: string;
   finished_at: string | null;
