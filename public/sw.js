@@ -31,6 +31,22 @@ self.addEventListener("push", (event) => {
 });
 
 self.addEventListener("notificationclick", (event) => {
+  // Live run card: Pause/Resume buttons are handled by the open run screen.
+  if (event.notification.data?.live) {
+    const action = event.action;
+    event.waitUntil(
+      self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+        if (action === "live-pause" || action === "live-resume") {
+          for (const c of clients) c.postMessage({ type: "wing-live", action });
+          return;
+        }
+        event.notification.close();
+        for (const c of clients) if (new URL(c.url).pathname.startsWith("/app/run") && "focus" in c) return c.focus();
+        return self.clients.openWindow("/app/run");
+      }),
+    );
+    return;
+  }
   event.notification.close();
   const url = new URL(event.notification.data?.url || "/app/notifications", self.location.origin).href;
   event.waitUntil(

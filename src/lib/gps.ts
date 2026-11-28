@@ -1,7 +1,7 @@
 // Client-side GPS helpers. These numbers are only for the live display;
 // the official distance is always recomputed on the server from stored points.
 
-export type GpsPoint = { seq: number; t: number; lat: number; lng: number; acc: number; seg: number };
+export type GpsPoint = { seq: number; t: number; lat: number; lng: number; acc: number; seg: number; alt?: number | null; hr?: number | null };
 
 const R = 6371008.8;
 const rad = (d: number) => (d * Math.PI) / 180;

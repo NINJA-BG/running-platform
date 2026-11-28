@@ -7,7 +7,7 @@ export const SERVER_MAX_ACCURACY_M = 50;
 export const SERVER_MAX_SPEED_MPS = 8;
 export const MAX_BATCH = 500;
 
-export type IncomingPoint = { seq: number; t: number; lat: number; lng: number; acc: number | null; seg: number };
+export type IncomingPoint = { seq: number; t: number; lat: number; lng: number; acc: number | null; seg: number; alt?: number | null; hr?: number | null };
 
 export type IngestState = {
   startedAtMs: number;
@@ -32,7 +32,11 @@ export function parseBatch(raw: unknown): IncomingPoint[] | null {
     if (!Number.isInteger(seq) || seq < 1 || !Number.isFinite(t) || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
     const acc = p.acc === null || p.acc === undefined || !Number.isFinite(Number(p.acc)) ? null : Number(p.acc);
     const seg = Math.max(1, Math.floor(Number(p.seg) || 1));
-    out.push({ seq, t, lat, lng, acc, seg });
+    // Optional sensors: GPS altitude (metres) and heart rate (bpm) from a Bluetooth strap. Out-of-range values are dropped.
+    const altN = Number(p.alt), hrN = Number(p.hr);
+    const alt = p.alt !== null && p.alt !== undefined && Number.isFinite(altN) && altN > -500 && altN < 9000 ? Math.round(altN * 10) / 10 : null;
+    const hr = p.hr !== null && p.hr !== undefined && Number.isFinite(hrN) && hrN >= 30 && hrN <= 250 ? Math.round(hrN) : null;
+    out.push({ seq, t, lat, lng, acc, seg, alt, hr });
   }
   return out.sort((a, b) => a.seq - b.seq);
 }
@@ -70,7 +74,10 @@ export function ingest(state: IngestState, points: IncomingPoint[], nowMs: numbe
     }
     s.totalPoints++;
     s.lastSeq = p.seq;
-    stored.push({ s: p.seq, t: p.t, la: p.lat, lo: p.lng, a: p.acc, g: p.seg, v: valid, r: reason });
+    const sp: StoredPoint = { s: p.seq, t: p.t, la: p.lat, lo: p.lng, a: p.acc, g: p.seg, v: valid, r: reason };
+    if (p.alt !== null && p.alt !== undefined) sp.e = p.alt;
+    if (p.hr !== null && p.hr !== undefined) sp.h = p.hr;
+    stored.push(sp);
   }
   return { state: s, stored, accepted: stored.length };
 }
@@ -84,12 +91,70 @@ export function finishFlags(i: { totalPoints: number; validPoints: number; maxGa
 }
 
 // Valid points as a line, in time order.
-export function validLine(points: StoredPoint[]): (LatLng & { t: number; g: number })[] {
-  return points.filter((p) => p.v).sort((a, b) => a.t - b.t).map((p) => ({ lat: p.la, lng: p.lo, t: p.t, g: p.g }));
+export type LinePoint = LatLng & { t: number; g: number; e?: number; h?: number };
+export function validLine(points: StoredPoint[]): LinePoint[] {
+  return points.filter((p) => p.v).sort((a, b) => a.t - b.t).map((p) => {
+    const o: LinePoint = { lat: p.la, lng: p.lo, t: p.t, g: p.g };
+    if (typeof p.e === "number") o.e = p.e;
+    if (typeof p.h === "number") o.h = p.h;
+    return o;
+  });
+}
+
+// One row per km (plus the last partial km, if at least 50 m): pace, net elevation change and average heart rate.
+// Elevation uses a rolling median of GPS altitude so single noisy fixes don't count as hills.
+export type SplitRow = { km: number; s: number; pace: number; elev: number | null; hr: number | null };
+export function splitRows(line: LinePoint[]): SplitRow[] {
+  const alts = smoothAlt(line);
+  const rows: SplitRow[] = [];
+  let cd = 0, ct = 0, markD = 0, markT = 0, k = 1;
+  let startAlt: number | null = alts[0] ?? null;
+  let hrSum = 0, hrN = 0;
+  const push = (km: number, endAlt: number | null) => {
+    const s = Math.round(ct - markT);
+    rows.push({
+      km: Math.round(km * 100) / 100, s, pace: Math.round(s / Math.max(km, 0.01)),
+      elev: startAlt !== null && endAlt !== null ? Math.round(endAlt - startAlt) : null,
+      hr: hrN ? Math.round(hrSum / hrN) : null,
+    });
+    hrSum = 0; hrN = 0; startAlt = endAlt;
+  };
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i];
+    if (typeof b.h === "number") { hrSum += b.h; hrN++; }
+    if (a.g !== b.g) continue;
+    const d = haversine(a, b), dt = (b.t - a.t) / 1000;
+    while (cd + d >= k * 1000 && d > 0) {
+      // Interpolate the exact moment the km mark was crossed.
+      const u = (k * 1000 - cd) / d;
+      const tAt = ct + dt * u;
+      const altAt = alts[i - 1] !== null && alts[i] !== null ? alts[i - 1]! + (alts[i]! - alts[i - 1]!) * u : alts[i] ?? null;
+      const saveCt = ct;
+      ct = tAt;
+      push(1, altAt);
+      ct = saveCt;
+      markT = tAt; markD = k * 1000;
+      k++;
+    }
+    cd += d; ct += dt;
+  }
+  const rest = cd - markD;
+  if (rest >= 50) push(rest / 1000, alts[alts.length - 1] ?? null);
+  return rows;
+}
+
+function smoothAlt(line: LinePoint[], half = 3): (number | null)[] {
+  return line.map((_, i) => {
+    const w: number[] = [];
+    for (let j = Math.max(0, i - half); j <= Math.min(line.length - 1, i + half); j++) if (typeof line[j].e === "number") w.push(line[j].e!);
+    if (!w.length) return null;
+    w.sort((x, y) => x - y);
+    return w[Math.floor(w.length / 2)];
+  });
 }
 
 // Per-km split seconds, using only movement inside the same pause segment.
-export function splits(line: (LatLng & { t: number; g: number })[]): number[] {
+export function splits(line: LinePoint[]): number[] {
   const out: number[] = [];
   let cd = 0, ct = 0, lastMark = 0, k = 1;
   for (let i = 1; i < line.length; i++) {
@@ -211,4 +276,16 @@ export function genCode(len = 4, rand: () => number = Math.random) {
   let s = "";
   for (let i = 0; i < len; i++) s += chars[Math.floor(rand() * chars.length)];
   return s;
+}
+
+// Total climb in metres (smoothed altitude, ignoring rises under 2 m to filter GPS jitter). Null without altitude data.
+export function elevGain(line: LinePoint[]): number | null {
+  const alts = smoothAlt(line).filter((a): a is number => a !== null);
+  if (alts.length < 2) return null;
+  let gain = 0, base = alts[0];
+  for (const a of alts) {
+    if (a - base >= 2) { gain += a - base; base = a; }
+    else if (a < base) base = a;
+  }
+  return Math.round(gain);
 }

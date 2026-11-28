@@ -9,6 +9,7 @@ import { duration, km, pace, thDate } from "@/lib/format";
 import { analyzeRun } from "@/lib/health";
 import { sportLabel, workoutLabel } from "@/lib/sports";
 import { FLAG_TH } from "@/components/status";
+import { SplitTable, type SplitRow } from "@/components/split-table";
 import { Photos } from "./photos";
 import { FeelCheck } from "./feel";
 
@@ -47,8 +48,7 @@ export default async function RunSummary({ params, searchParams }: { params: Pro
   const result = resultDoc ? { ...resultDoc, id: resultDoc.id } : null;
   const title = reg?.events.name ?? group?.name ?? `${sportLabel(s.sport)}ส่วนตัว`;
   const kind = [sportLabel(s.sport), workoutLabel(s.sport, s.run_type)].filter(Boolean).join(" · ");
-  const maxSplit = Math.max(...splits, 1), minSplit = Math.min(...splits, maxSplit);
-  const fastest = Math.min(...splits);
+  const splitRows: SplitRow[] = s.split_rows?.length ? s.split_rows : splits.map((x) => ({ km: 1, s: x, pace: x, elev: null, hr: null }));
   const photoList = photos.map((p) => ({ id: p.id, path: p.path, url: p.url }));
   const effortTh = { easy: "เบา", moderate: "ปานกลาง", hard: "ค่อนข้างหนัก" } as const;
 
@@ -77,18 +77,12 @@ export default async function RunSummary({ params, searchParams }: { params: Pro
           <Card><p className="text-xs text-muted">ระยะทาง</p><p className="font-display text-3xl font-semibold">{km(s.distance_m)} <span className="text-sm font-normal text-muted">กม.</span></p></Card>
           <Card><p className="text-xs text-muted">เวลาที่วิ่ง</p><p className="font-display text-3xl font-semibold">{duration(s.moving_seconds)}</p></Card>
           <Card><p className="text-xs text-muted">เพซเฉลี่ย</p><p className="font-display text-3xl font-semibold">{pace(health.paceS)} <span className="text-sm font-normal text-muted">/กม.</span></p></Card>
+          {s.avg_hr ? <Card><p className="text-xs text-muted">หัวใจเฉลี่ย / สูงสุด</p><p className="font-display text-3xl font-semibold">{s.avg_hr}<span className="text-sm font-normal text-muted"> / {s.max_hr} bpm</span></p></Card> : null}
+          {s.elev_gain !== null && s.elev_gain !== undefined ? <Card><p className="text-xs text-muted">ขึ้นเนินรวม</p><p className="font-display text-3xl font-semibold">{s.elev_gain} <span className="text-sm font-normal text-muted">ม.</span></p></Card> : null}
           <Card><p className="text-xs text-muted">จุด GPS ที่ใช้ได้</p><p className="font-display text-3xl font-semibold">{s.total_points ? Math.round((s.valid_points / s.total_points) * 100) : 0}<span className="text-sm font-normal text-muted">%</span></p></Card>
         </div>
 
-        {splits.length > 0 && (
-          <Card className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">เพซรายกิโลเมตร</h2><span className="text-[11px] text-muted">แท่งสูง = เร็วกว่า</span></div>
-            <div className="grid h-20 items-end gap-1" style={{ gridTemplateColumns: `repeat(${splits.length}, minmax(0,1fr))` }}>
-              {splits.map((x, i) => <div key={i} title={`กม. ${i + 1} · ${pace(x)} /กม.`} className="rounded-t" style={{ height: 20 + Math.round(((maxSplit - x) / Math.max(maxSplit - minSplit, 1)) * 56), background: x === fastest ? "#c6f432" : "#4a5350" }} />)}
-            </div>
-            <div className="grid gap-1 text-center text-[11px] text-muted" style={{ gridTemplateColumns: `repeat(${splits.length}, minmax(0,1fr))` }}>{splits.map((_, i) => <span key={i}>{i + 1}</span>)}</div>
-          </Card>
-        )}
+        <SplitTable rows={splitRows} />
 
         <Photos sessionId={id} initial={photoList} />
 
@@ -120,7 +114,7 @@ export default async function RunSummary({ params, searchParams }: { params: Pro
             <p>{health.effort === "hard" || health.loadWarning ? "พักหรือวิ่งเบา ๆ 1–2 วัน" : "วิ่งต่อได้ตามแผน มีวันพักอย่างน้อย 1 วันต่อสัปดาห์"} ดื่มน้ำ และกินอาหารที่มีคาร์บกับโปรตีนภายใน 1 ชม. หลังวิ่ง</p>
           </div>
           <FeelCheck />
-          <p className="text-xs leading-relaxed text-muted">ยังไม่มีข้อมูลหัวใจ เพราะ GPS วัดไม่ได้ · ข้อมูลนี้เป็นการประมาณ ไม่ใช่คำวินิจฉัยทางการแพทย์</p>
+          <p className="text-xs leading-relaxed text-muted">{s.avg_hr ? `หัวใจเฉลี่ย ${s.avg_hr} bpm จากสายคาดอก` : "ยังไม่มีข้อมูลหัวใจ เชื่อมสายคาดอก Bluetooth ได้ในหน้าวิ่ง (Android)"} · ข้อมูลนี้เป็นการประมาณ ไม่ใช่คำวินิจฉัยทางการแพทย์</p>
         </section>
 
         <div className="grid grid-cols-2 gap-2.5">

@@ -88,7 +88,7 @@ export type GroupRun = {
 export type GroupMember = { group_id: string; user_id: string; joined_at: string };
 
 export type SessionStatus = "active" | "paused" | "finished" | "abandoned";
-export type StoredPoint = { s: number; t: number; la: number; lo: number; a: number | null; g: number; v: boolean; r: string | null };
+export type StoredPoint = { s: number; t: number; la: number; lo: number; a: number | null; g: number; v: boolean; r: string | null; e?: number; h?: number };
 export type RunSession = {
   user_id: string;
   registration_id: string | null;
@@ -114,6 +114,10 @@ export type RunSession = {
   chunk_len: number;
   path: LatLng[] | null;
   splits: number[];
+  split_rows?: { km: number; s: number; pace: number; elev: number | null; hr: number | null }[];
+  avg_hr?: number | null;
+  max_hr?: number | null;
+  elev_gain?: number | null;
   checkpoints_passed: number[];
   feel: number | null;
   note: string | null;

@@ -8,6 +8,8 @@ import { friendlyError } from "@/lib/errors";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { SPORTS, typesFor, sportLabel, workoutLabel, isSport, type SportId } from "@/lib/sports";
+import { connectHr, hrSupported } from "@/lib/heart-rate";
+import { clearLiveNotification, isIos, showLiveNotification, startMediaCard, stopMediaCard, updateMediaCard, type LiveState } from "@/lib/live-card";
 
 const LiveMap = dynamic(() => import("@/components/live-map").then((m) => m.LiveMap), { ssr: false, loading: () => <div className="absolute inset-0 bg-ink-2" /> });
 
@@ -57,6 +59,13 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
   const [runType, setRunType] = useState<string | null>(null);
   const [view, setView] = useState<"map" | "stats">("map");
   const [sheet, setSheet] = useState<null | "sport" | "type" | "target">(null);
+  const [hr, setHr] = useState<number | null>(null);
+  const [hrName, setHrName] = useState<string | null>(null);
+  const [canHr, setCanHr] = useState(false);
+  const [liveOn, setLiveOn] = useState(false);
+  const [ios, setIos] = useState(false);
+  const hrRef = useRef<number | null>(null);
+  const hrConn = useRef<{ disconnect: () => void } | null>(null);
 
   // Remember the last sport and workout type, like Strava.
   useEffect(() => {
@@ -66,6 +75,12 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
         if (isSport(s)) setSport(s);
         const t = localStorage.getItem("wing-run-type");
         if (t) setRunType(t);
+        const onIos = isIos();
+        setIos(onIos);
+        setCanHr(hrSupported());
+        const lv = localStorage.getItem("wing-live");
+        // On by default on Android (silent notification); opt-in on iPhone because it pauses other music.
+        setLiveOn(lv === null ? !onIos : lv === "1");
       } catch {}
     });
     return () => cancelAnimationFrame(id);
@@ -76,6 +91,24 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
     setRunType(keep);
     try { localStorage.setItem("wing-sport", s); if (!keep) localStorage.removeItem("wing-run-type"); } catch {}
   };
+  const toggleLive = () => {
+    const v = !liveOn;
+    setLiveOn(v);
+    try { localStorage.setItem("wing-live", v ? "1" : "0"); } catch {}
+    if (v && !ios && typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+  };
+  async function pairHr() {
+    setError(null);
+    try {
+      hrConn.current?.disconnect();
+      const c = await connectHr((bpm) => { hrRef.current = bpm; setHr(bpm); });
+      hrConn.current = c;
+      setHrName(c.name);
+    } catch (e) {
+      const m = (e as Error)?.name;
+      if (m !== "NotFoundError") setError("เชื่อมสายคาดอกไม่สำเร็จ เปิด Bluetooth และใส่สายให้แนบผิว แล้วลองใหม่");
+    }
+  }
   const chooseType = (t: string | null) => {
     setRunType(t);
     try { if (t) localStorage.setItem("wing-run-type", t); else localStorage.removeItem("wing-run-type"); } catch {}
@@ -204,7 +237,11 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
     if (t - lastRecorded.current < MIN_INTERVAL_MS - 250) return;
     lastRecorded.current = t;
     seq.current += 1;
-    const p: GpsPoint = { seq: seq.current, t, lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy * 10) / 10, seg: seg.current };
+    const p: GpsPoint = {
+      seq: seq.current, t, lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy * 10) / 10, seg: seg.current,
+      alt: pos.coords.altitude === null ? null : Math.round(pos.coords.altitude * 10) / 10,
+      hr: hrRef.current,
+    };
     const sid = sessionIdRef.current;
     const q: GpsPoint[] = (await get(qKey(sid))) ?? [];
     q.push(p);
@@ -231,12 +268,16 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
   useEffect(() => () => {
     if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
     wakeLock.current?.release().catch(() => {});
+    hrConn.current?.disconnect();
+    stopMediaCard();
+    clearLiveNotification();
   }, []);
 
   async function start() {
     setError(null);
     if (!("geolocation" in navigator)) { setError("อุปกรณ์นี้ไม่รองรับ GPS ผ่านเว็บ"); return; }
     setPhase("starting");
+    if (liveOn && ios) startMediaCard(() => pauseRef.current(), () => resumeRef.current());
     try {
       await new Promise<GeolocationPosition>((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 20000 }));
     } catch (e) {
@@ -318,9 +359,42 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
     watchId.current = null;
     await del(qKey(sessionId));
     await del(metaKey(sessionId));
+    stopMediaCard();
+    clearLiveNotification();
     setPhase("done");
     router.replace(`/app/runs/${sessionId}?new=1`);
   }
+
+  // Lock-screen buttons call the latest pause/resume.
+  const pauseRef = useRef<() => void>(() => {});
+  const resumeRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    pauseRef.current = () => { if (phaseRef.current === "running") pause(); };
+    resumeRef.current = () => { if (phaseRef.current === "paused") resume(); };
+  });
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type !== "wing-live") return;
+      if (e.data.action === "live-pause") pauseRef.current();
+      if (e.data.action === "live-resume") resumeRef.current();
+    };
+    navigator.serviceWorker.addEventListener("message", onMsg);
+    return () => navigator.serviceWorker.removeEventListener("message", onMsg);
+  }, []);
+
+  // Keep the lock-screen card up to date (Android every 10 s, iPhone every 5 s, and on pause/resume).
+  const liveSent = useRef<{ at: number; phase: string }>({ at: 0, phase: "" });
+  useEffect(() => {
+    if (!liveOn || (phase !== "running" && phase !== "paused")) return;
+    const st: LiveState = { phase, distanceM, seconds: elapsedS, pace: currentPace ?? avgPace, hr, title: ctx.kind === "free" ? sportLabel(sport) : ctx.title };
+    const every = ios ? 5000 : 10000;
+    const t = Date.now();
+    if (liveSent.current.phase === phase && t - liveSent.current.at < every) return;
+    liveSent.current = { at: t, phase };
+    if (ios) updateMediaCard(st);
+    else showLiveNotification(st).catch(() => {});
+  }, [liveOn, ios, phase, distanceM, elapsedS, currentPace, avgPace, hr, ctx.kind, ctx.title, sport]);
 
   const signalStyle = {
     good: { label: `GPS ±${Math.round(lastFix?.acc ?? 0)} ม.`, cls: "bg-lime text-ink" },
@@ -391,6 +465,17 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
               <button type="button" onClick={() => setSheet("sport")} className={chip}><SportIcon sport={sport} />{sportLabel(sport)} ▾</button>
               <button type="button" onClick={() => setSheet("type")} className={chip}>{typeText ?? "ประเภทการ" + sportLabel(sport)} ▾</button>
             </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              {canHr && (
+                <button type="button" onClick={pairHr} className={`flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] ${hrName ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-soft"}`}>
+                  <span aria-hidden="true">❤</span>{hrName ? `${hrName}${hr ? ` · ${hr}` : ""}` : "เชื่อมสายคาดอก"}
+                </button>
+              )}
+              <button type="button" onClick={toggleLive} aria-pressed={liveOn} className={`flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] ${liveOn ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-soft"}`}>
+                {liveOn ? "✓ " : ""}การ์ดหน้าจอล็อก
+              </button>
+            </div>
+            {liveOn && ios && <p className="-mt-2 text-center text-[11px] text-muted">บน iPhone การ์ดหน้าจอล็อกจะพักเพลงจากแอปอื่นระหว่างวิ่ง</p>}
             {ctx.targetM ? <p className="text-center text-xs text-muted">{ctx.accumulate ? `สะสมแล้ว ${(ctx.priorM / 1000).toFixed(1)} / ` : "เป้าหมาย "}{(ctx.targetM / 1000).toFixed(1)} กม. · {ctx.subtitle}</p> : null}
             <div className="flex items-center justify-center">
               <button type="button" onClick={start} disabled={phase === "starting"} aria-label={`เริ่ม${sportLabel(sport)}`}
@@ -413,6 +498,9 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
                 </div>
                 <Stat muted={phase === "paused"} label="เพซ /กม." value={pace(currentPace)} />
               </div>
+            )}
+            {hrName && (
+              <p className="-mt-1 text-center text-sm text-soft"><span aria-hidden="true" className="text-[#ff6b6b]">❤</span> {hr ?? "--"} bpm</p>
             )}
             {ctx.targetM ? (
               <div className="flex flex-col gap-1">

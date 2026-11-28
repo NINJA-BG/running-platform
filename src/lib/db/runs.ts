@@ -4,7 +4,7 @@ import { C, col, ref, getDoc, list, newId, nowIso, fail, audit, pairId, txGet, t
 import { getProfile, isFriend, notify, profileMap, type Actor } from "./users";
 import { getEvent, getRoute, isEventStaff, canSeeEvent } from "./events";
 import { isSport, validWorkout, type SportId } from "@/lib/sports";
-import { ageGroup, finishFlags, ingest, parseBatch, passedCheckpoints, simplify, splits, timedStatus, trimEnds, validLine, type IngestState } from "@/lib/run-engine";
+import { ageGroup, elevGain, finishFlags, ingest, parseBatch, passedCheckpoints, simplify, splitRows, splits, timedStatus, trimEnds, validLine, type IngestState } from "@/lib/run-engine";
 import { ACHIEVEMENTS, type EventDoc, type GroupMember, type LatLng, type Profile, type RaceResult, type Registration, type RunPhoto, type RunSession, type StoredPoint } from "./types";
 
 export type SessionRow = WithId<RunSession>;
@@ -136,8 +136,11 @@ export async function finishSession(actor: Actor, sessionId: string) {
   }
   const finishedAt = line.length ? new Date(line[line.length - 1].t).toISOString() : nowIso();
   const path = line.length >= 2 ? simplify(line.map(({ lat, lng }) => ({ lat, lng })), 3) : null;
+  const hrs = line.map((p) => p.h).filter((h): h is number => typeof h === "number");
   await ref(C.sessions, sessionId).update({
     status: "finished", finished_at: finishedAt, flags, path, splits: splits(line), checkpoints_passed: passed,
+    split_rows: splitRows(line), elev_gain: elevGain(line),
+    avg_hr: hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null, max_hr: hrs.length ? Math.max(...hrs) : null,
     elapsed_seconds: Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(s!.started_at)) / 1000)),
   });
   if (s!.registration_id) await recomputeResult(s!.registration_id);
