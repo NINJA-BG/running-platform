@@ -1,12 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { verifyGithubOidc } from "@/lib/github-oidc";
 import { isFirebaseConfigured } from "@/lib/config";
 import { refreshEventStatuses, sendReminders } from "@/lib/db";
 
-const GITHUB_ISSUER = "https://token.actions.githubusercontent.com";
 const AUDIENCE = "running-platform-cron";
-const jwks = createRemoteJWKSet(new URL(`${GITHUB_ISSUER}/.well-known/jwks`));
 // Only this repository's scheduled workflow may run the jobs.
 const REPO = process.env.CRON_GITHUB_REPO || "NINJA-BG/running-platform";
 
@@ -17,12 +15,8 @@ async function authorized(token: string) {
     if (a.length === b.length && timingSafeEqual(a, b)) return true;
   }
   // GitHub Actions OIDC: a short-lived token signed by GitHub, no shared password needed.
-  try {
-    const { payload } = await jwtVerify(token, jwks, { issuer: GITHUB_ISSUER, audience: AUDIENCE });
-    return payload.repository === REPO && String(payload.workflow_ref ?? "").startsWith(`${REPO}/.github/workflows/cron.yml@`);
-  } catch {
-    return false;
-  }
+  const claims = await verifyGithubOidc(token, AUDIENCE);
+  return Boolean(claims && claims.repository === REPO && String(claims.workflow_ref ?? "").startsWith(`${REPO}/.github/workflows/cron.yml@`));
 }
 
 // Called every 5–10 minutes by .github/workflows/cron.yml
