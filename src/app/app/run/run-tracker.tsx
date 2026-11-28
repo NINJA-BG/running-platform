@@ -69,7 +69,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
 
   // Remember the last sport and workout type, like Strava.
   useEffect(() => {
-    const id = requestAnimationFrame(() => {
+    const id = window.setTimeout(() => {
       try {
         const s = localStorage.getItem("wing-sport");
         if (isSport(s)) setSport(s);
@@ -82,8 +82,8 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice 
         // On by default on Android (silent notification); opt-in on iPhone because it pauses other music.
         setLiveOn(lv === null ? !onIos : lv === "1");
       } catch {}
-    });
-    return () => cancelAnimationFrame(id);
+    }, 0);
+    return () => window.clearTimeout(id);
   }, []);
   const chooseSport = (s: SportId) => {
     setSport(s);
