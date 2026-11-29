@@ -9,8 +9,8 @@ import { stravaConfigured } from "@/lib/config";
 
 const API = "https://www.strava.com/api/v3";
 // Trim: values pasted into Vercel often carry a stray space or newline.
-const CID = () => (CID()).trim();
-const SECRET = () => (SECRET()).trim();
+const CID = (): string => (process.env.STRAVA_CLIENT_ID ?? "").trim();
+const SECRET = (): string => (process.env.STRAVA_CLIENT_SECRET ?? "").trim();
 const OAUTH = "https://www.strava.com/oauth";
 
 export type StravaLink = {
