@@ -46,7 +46,7 @@ export function Stat({ label, value, unit, note, dark = true }: { label: string;
 
 export function Field({ label, hint, error, dark = true, children }: { label: string; hint?: string; error?: string; dark?: boolean; children: ReactNode }) {
   return (
-    <label className="flex flex-col gap-1.5 text-sm font-medium">
+    <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
       {label}
       {children}
       {hint && !error && <span className={`text-xs font-normal ${dark ? "text-muted" : "text-slate-muted"}`}>{hint}</span>}

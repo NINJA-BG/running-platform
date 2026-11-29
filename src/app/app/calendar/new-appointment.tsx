@@ -199,7 +199,7 @@ export function NewAppointment({ defaultStart, friends, openInitially }: { defau
         <Field label="ตั้งแต่"><input type="date" value={from} min={today} onChange={(e) => setFrom(e.target.value)} className={`${inputDark} h-12 w-full min-w-0 text-[15px]`} /></Field>
         <Field label="ถึง"><input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className={`${inputDark} h-12 w-full min-w-0 text-[15px]`} /></Field>
         <Field label="เวลาวิ่ง"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={`${inputDark} h-12 w-full min-w-0 text-[15px]`} /></Field>
-        <div className="flex flex-col justify-end"><p className="flex h-12 items-center justify-center rounded-xl bg-ink-2 text-[13px] text-soft">{to >= from ? `${Math.round((Date.parse(to) - Date.parse(from)) / 86400e3) + 1} วัน` : "ช่วงไม่ถูกต้อง"}</p></div>
+        <div className="flex min-w-0 flex-col justify-end"><p className="flex h-12 items-center justify-center rounded-xl bg-ink-2 text-[13px] text-soft">{to >= from ? `${Math.round((Date.parse(to) - Date.parse(from)) / 86400e3) + 1} วัน` : "ช่วงไม่ถูกต้อง"}</p></div>
       </div>
 
       {kind === "weekly" && (

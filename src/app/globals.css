@@ -82,3 +82,18 @@ body {
 .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { min-height: 22px; }
 .maplibregl-ctrl-attrib.maplibregl-compact-show { opacity: 1; }
 .maplibregl-ctrl-attrib a { color: inherit !important; }
+
+/* iPhone Safari gives date/time inputs a fixed minimum width, so they overflow grid columns.
+   Let them shrink to their column like any other field. */
+input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value,
+input[type="datetime-local"]::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.5em; }
