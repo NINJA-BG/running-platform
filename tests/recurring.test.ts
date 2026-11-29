@@ -108,3 +108,36 @@ describe("open runs (ชวนกันวิ่ง)", () => {
     expect(runs.some((x) => x.title === "แชร์")).toBe(false);
   });
 });
+
+describe("editing schedules", () => {
+  it("edits one day or the rest, notifies joiners, and blocks others", async () => {
+    const joiner: Actor = { id: "rec-joiner", role: "runner" };
+    await dbm.ensureUser(joiner.id, "j@r.th", "J");
+    const from = new Date(Date.now() + 2 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+    const to = new Date(Date.now() + 20 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+    const r = await dbm.createPlan(owner, { title: "แก้ได้", location: "A", visibility: "public", kind: "weekly", from, to, time: "06:00", rows: [0, 1, 2, 3, 4, 5, 6].map((k) => ({ key: k, run_type: "easy", target_m: 5000, target_pace: 420 })) }, []);
+    await dbm.joinPlan(joiner, r.seriesId);
+    expect(await code(dbm.updateAppointment(joiner, r.ids[0], { title: "x" }))).toBe("FORBIDDEN");
+    // one day: new date/time
+    const newStart = new Date(Date.now() + 30 * 86400e3).toISOString();
+    expect(await dbm.updateAppointment(owner, r.ids[1], { start_at: newStart, location: "B" }, "one")).toBe(1);
+    // rest of the schedule from day 3: new time of day + workout
+    const n = await dbm.updateAppointment(owner, r.ids[2], { time: "18:30", run_type: "tempo", target_pace: 345 }, "series");
+    expect(n).toBe(r.ids.length - 1); // includes day 2, which was moved later
+    const p = await dbm.getPlan(r.seriesId);
+    const byId = new Map(p!.items.map((a) => [a.id, a]));
+    expect(byId.get(r.ids[1])!.location).toBe("B");
+    expect(byId.get(r.ids[0])!.run_type).toBe("easy");
+    const later = byId.get(r.ids[3])!;
+    expect(later.run_type).toBe("tempo");
+    expect(new Date(Date.parse(later.start_at) + 7 * 3600e3).toISOString().slice(11, 16)).toBe("18:30");
+    expect((await dbm.listNotifications(joiner.id)).some((x) => x.title.includes("แก้ไขตาราง"))).toBe(true);
+    await dbm.deleteAppointment(owner, r.ids[0], "series");
+    expect((await dbm.listNotifications(joiner.id)).some((x) => x.title.includes("ยกเลิกตาราง"))).toBe(true);
+    expect(await dbm.getPlan(r.seriesId)).toBeNull();
+  });
+});
+
+async function code(p: Promise<unknown>) {
+  try { await p; return "OK"; } catch (e) { return (e as Error).message; }
+}

@@ -372,6 +372,53 @@ export async function leavePlan(actor: Actor, shareId: string) {
   await batch.commit();
 }
 
+// People who said they'd come (accepted invites) on any of these appointments.
+async function goingTo(ids: string[]) {
+  if (!ids.length) return [] as string[];
+  const inv = await listIn<Invite>(C.invites, "appointment_id", ids);
+  return [...new Set(inv.filter((i) => i.status !== "declined").map((i) => i.user_id))];
+}
+
+export type ApptPatch = Partial<Pick<Appointment, "title" | "location" | "target_m" | "run_type" | "target_pace">> & { start_at?: string; time?: string };
+
+// Edit one day, or (scope "series") this day and every later one in the schedule.
+// For a series, a new time of day ("06:30") moves each later day to that time; a new date only applies to one day.
+export async function updateAppointment(actor: Actor, id: string, patch: ApptPatch, scope: "one" | "series" = "one") {
+  const a = await getDoc<Appointment>(C.appointments, id);
+  if (!a || a.owner_id !== actor.id) fail("FORBIDDEN");
+  const targets = scope === "series" && a!.series_id
+    ? (await list<Appointment>(col(C.appointments).where("series_id", "==", a!.series_id))).filter((x) => x.start_at >= a!.start_at)
+    : [a!];
+  const base: Partial<Appointment> = {};
+  if (patch.title !== undefined) base.title = String(patch.title).trim().slice(0, 100) || a!.title;
+  if (patch.location !== undefined) base.location = patch.location ? String(patch.location).trim().slice(0, 160) || null : null;
+  if (patch.target_m !== undefined) base.target_m = patch.target_m && patch.target_m >= 100 && patch.target_m <= 200000 ? Math.round(patch.target_m) : null;
+  if (patch.run_type !== undefined) base.run_type = patch.run_type ? String(patch.run_type).slice(0, 20) : null;
+  if (patch.target_pace !== undefined) base.target_pace = patch.target_pace && patch.target_pace >= 150 && patch.target_pace <= 1800 ? Math.round(patch.target_pace) : null;
+  let moved = false;
+  const batch = db().batch();
+  for (const t of targets) {
+    const u: Partial<Appointment> = { ...base };
+    if (scope === "one" && patch.start_at && patch.start_at !== t.start_at) {
+      if (Date.parse(patch.start_at) < Date.now() - 3600e3) fail("PAST_TIME");
+      u.start_at = patch.start_at;
+    } else if (patch.time && /^\d{2}:\d{2}$/.test(patch.time)) {
+      const day = new Date(Date.parse(t.start_at) + 7 * 3600e3).toISOString().slice(0, 10);
+      const iso = new Date(Date.parse(`${day}T${patch.time}:00Z`) - 7 * 3600e3).toISOString();
+      if (iso !== t.start_at) u.start_at = iso;
+    }
+    if (u.start_at) { u.reminded_24h = false; u.reminded_30m = false; u.reminded_start = false; moved = true; }
+    batch.update(ref(C.appointments, t.id), u);
+  }
+  await batch.commit();
+  const people = (await goingTo(targets.map((t) => t.id))).filter((u) => u !== actor.id);
+  const me = await getProfile(actor.id);
+  for (const u of people) {
+    await notify(u, "appointment", `${me?.display_name ?? "ผู้ชวน"} แก้ไข${targets.length > 1 ? "ตาราง" : "นัด"}วิ่ง`, `${base.title ?? a!.title}${moved ? " · เวลาเปลี่ยน" : ""} · ${targets.length > 1 ? `${targets.length} วัน` : dmhm(targets[0].start_at)}`, `/plan/${a!.series_id ?? id}`, { appointment_id: id });
+  }
+  return targets.length;
+}
+
 // Delete one occurrence, or (scope "series") this and every later occurrence of the series.
 export async function deleteAppointment(actor: Actor, id: string, scope: "one" | "series" = "one") {
   const a = await getDoc<Appointment>(C.appointments, id);
@@ -379,6 +426,11 @@ export async function deleteAppointment(actor: Actor, id: string, scope: "one" |
   const targets = scope === "series" && a!.series_id
     ? (await list<Appointment>(col(C.appointments).where("series_id", "==", a!.series_id))).filter((x) => x.start_at >= a!.start_at && x.owner_id === actor.id).map((x) => x.id)
     : [id];
+  const people = (await goingTo(targets)).filter((u) => u !== actor.id);
+  const me = await getProfile(actor.id);
+  for (const u of people) {
+    await notify(u, "appointment", `${me?.display_name ?? "ผู้ชวน"} ยกเลิก${targets.length > 1 ? "ตาราง" : "นัด"}วิ่ง`, `${a!.title}${targets.length > 1 ? ` · ${targets.length} วัน` : ` · ${dmhm(a!.start_at)}`}`, "/app/calendar", { appointment_id: id });
+  }
   for (const t of targets) {
     const inv = await col(C.invites).where("appointment_id", "==", t).get();
     const batch = db().batch();

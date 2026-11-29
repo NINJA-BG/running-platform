@@ -116,6 +116,7 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
             )}
             {it.ownId && (
               <div className="flex flex-wrap items-center gap-4">
+                {it.share && <Link href={`/plan/${it.share}?edit=${it.ownId}`} className="text-xs font-semibold text-lime">แก้ไข</Link>}
                 {it.share && <Link href={`/plan/${it.share}`} className="text-xs font-semibold text-lime">{it.series ? "แชร์ตาราง" : "แชร์นัด"}</Link>}
                 <form action={deleteAppointment}><input type="hidden" name="id" value={it.ownId} /><ConfirmButton message="ลบนัดนี้? เพื่อนที่ชวนไว้จะไม่เห็นนัดนี้อีก" className="text-xs text-[#ff8a8a]">{it.series ? "ลบเฉพาะนัดนี้" : "ลบนัด"}</ConfirmButton></form>
                 {it.series && <form action={deleteAppointment}><input type="hidden" name="id" value={it.ownId} /><input type="hidden" name="scope" value="series" /><ConfirmButton message="ลบนัดนี้และนัดถัดไปทั้งหมดในชุด?" className="text-xs text-[#ff8a8a]">ลบนัดนี้และครั้งถัดไปทั้งหมด</ConfirmButton></form>}

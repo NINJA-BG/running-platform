@@ -10,7 +10,10 @@ import { workoutLabel } from "@/lib/sports";
 import { Alert, Avatar } from "@/components/ui";
 import { ShareQr } from "@/components/share-qr";
 import { absoluteUrl, qrSvg } from "@/lib/qr";
-import { joinPlanAction, leavePlanAction } from "@/app/actions/social";
+import { deleteAppointment, joinPlanAction, leavePlanAction } from "@/app/actions/social";
+import { EditAppointment } from "./edit-form";
+import { ConfirmButton } from "@/components/confirm-button";
+import { isoToBangkokLocal } from "@/lib/format";
 import { RepeatIcon, PinIcon } from "@/components/icons";
 
 const REPEAT: Record<string, string> = { daily: "ตารางรายวัน", weekly: "ตารางรายสัปดาห์", monthly: "ตารางรายเดือน" };
@@ -23,7 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: p ? `${p.title} · ตารางวิ่ง` : "ตารางวิ่ง", robots: { index: false } };
 }
 
-export default async function PlanPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ joined?: string; left?: string; error?: string }> }) {
+export default async function PlanPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ joined?: string; left?: string; error?: string; edit?: string; scope?: string }> }) {
   requireConfigured();
   const { id } = await params;
   const sp = await searchParams;
@@ -42,6 +45,9 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
   const isOwner = user?.id === p.ownerId;
   const joined = Boolean(user && p.invites.some((i) => i.user_id === user.id && i.status === "accepted"));
   const totalKm = upcoming.reduce((a, x) => a + (x.target_m ?? 0), 0);
+  const isSeries = p.items.length > 1;
+  const editing = isOwner && sp.edit ? p.items.find((a) => a.id === sp.edit) ?? null : null;
+  const paceStr = (sec: number | null | undefined) => (sec ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : "");
 
   return (
     <div className="theme-runner min-h-app">
@@ -67,8 +73,31 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
         {sp.left && <Alert tone="info">ออกจากตารางนี้แล้ว</Alert>}
         {sp.error && <Alert tone="bad">{sp.error}</Alert>}
 
+        {editing && (
+          <EditAppointment
+            shareId={id} isSeries={isSeries} initialScope={sp.scope === "series" ? "series" : "one"}
+            laterCount={p.items.filter((x) => x.start_at >= editing.start_at).length}
+            appt={{
+              id: editing.id, title: editing.title, location: editing.location, start_local: isoToBangkokLocal(editing.start_at), time: time(editing.start_at),
+              run_type: editing.run_type ?? null, km: editing.target_m ? String(editing.target_m / 1000) : "", pace: paceStr(editing.target_pace), dayLabel: day(editing.start_at),
+            }}
+          />
+        )}
         {isOwner ? (
-          <Link href="/app/calendar" className="flex min-h-12 items-center justify-center rounded-full border border-line-2 text-sm">นี่คือตารางของคุณ · ไปที่ปฏิทิน</Link>
+          <div className="flex flex-col gap-2 rounded-2xl border border-line bg-card p-3">
+            <p className="text-xs text-muted">{isSeries ? "ตาราง" : "นัด"}ของคุณ · แก้หรือลบได้ คนที่เข้าร่วมจะได้รับแจ้ง</p>
+            <div className="grid grid-cols-2 gap-2">
+              {upcoming[0] ? (
+                <Link href={`/plan/${id}?edit=${upcoming[0].id}&scope=series`} className="flex min-h-11 items-center justify-center rounded-full bg-lime text-sm font-semibold text-ink">แก้ไข{isSeries ? "ทั้งตาราง" : "นัด"}</Link>
+              ) : <span />}
+              <form action={deleteAppointment}>
+                <input type="hidden" name="id" value={(upcoming[0] ?? p.items[0]).id} />
+                <input type="hidden" name="scope" value="series" />
+                <input type="hidden" name="back" value="/app/calendar" />
+                <ConfirmButton message={isSeries ? `ลบวันวิ่งที่เหลือทั้งหมด ${upcoming.length} วัน? คนที่เข้าร่วมจะได้รับแจ้ง` : "ลบนัดนี้? คนที่เข้าร่วมจะได้รับแจ้ง"} className="flex min-h-11 w-full items-center justify-center rounded-full border border-[#ff8a8a]/50 text-sm text-[#ff8a8a]">ลบ{isSeries ? "ทั้งตาราง" : "นัด"}</ConfirmButton>
+              </form>
+            </div>
+          </div>
         ) : !user ? (
           <Link href={`/login?next=/plan/${id}`} className="flex min-h-14 items-center justify-center rounded-full bg-lime font-display text-lg font-semibold text-ink">เข้าสู่ระบบเพื่อเข้าร่วม</Link>
         ) : joined ? (
@@ -94,6 +123,15 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
                   <span><span className="block text-sm font-semibold">{day(a.start_at)}</span><span className="text-xs text-muted">{time(a.start_at)} น.</span></span>
                   <span className="min-w-0 text-sm">{a.run_type ? workoutLabel("run", a.run_type) : "วิ่ง"}{a.location && a.location !== p.location && <span className="flex items-center gap-1 truncate text-xs text-muted"><PinIcon size={12} />{a.location}</span>}</span>
                   <span className="text-right"><span className="block font-display font-semibold">{a.target_m ? `${km(a.target_m, 1)} กม.` : "–"}</span><span className="text-xs text-muted">{a.target_pace ? `${pace(a.target_pace)} /กม.` : ""}</span></span>
+                  {isOwner && !past && isSeries && (
+                    <span className="col-span-3 -mt-1 flex justify-end gap-4 text-xs">
+                      <Link href={`/plan/${id}?edit=${a.id}`} className="font-semibold text-lime">แก้ไขวันนี้</Link>
+                      <form action={deleteAppointment}>
+                        <input type="hidden" name="id" value={a.id} /><input type="hidden" name="back" value={`/plan/${id}`} />
+                        <ConfirmButton message={`ลบวันวิ่ง ${day(a.start_at)}?`} className="text-[#ff8a8a]">ลบวันนี้</ConfirmButton>
+                      </form>
+                    </span>
+                  )}
                 </li>
               );
             })}

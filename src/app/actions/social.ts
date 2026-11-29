@@ -123,10 +123,40 @@ export async function createAppointment(_: ApptState, form: FormData): Promise<A
 }
 
 export async function deleteAppointment(form: FormData) {
-  const { actor } = await me("/app/calendar");
+  const backTo = safePath(form.get("back"), "/app/calendar");
+  const { actor } = await me(backTo);
   try { await db.deleteAppointment(actor, String(form.get("id")), form.get("scope") === "series" ? "series" : "one"); } catch {}
   revalidatePath("/app/calendar");
-  redirect("/app/calendar");
+  redirect(backTo);
+}
+
+export async function updateAppointmentAction(_: ApptState, form: FormData): Promise<ApptState> {
+  const id = String(form.get("id"));
+  const scope = form.get("scope") === "series" ? "series" : "one";
+  const { actor } = await me("/app/calendar");
+  const num = (k: string) => { const v = String(form.get(k) ?? "").trim(); return v === "" ? null : Number(v); };
+  const paceTxt = String(form.get("pace") ?? "").trim();
+  const pm = /^(\d{1,2}):([0-5]\d)$/.exec(paceTxt);
+  if (paceTxt && !pm) return { error: "เพซต้องเป็นรูปแบบ นาที:วินาที เช่น 6:30" };
+  const title = String(form.get("title") ?? "").trim();
+  if (title.length < 2) return { error: "ตั้งชื่อนัดก่อนบันทึก" };
+  const date = String(form.get("start") ?? "");
+  const kmv = num("km");
+  try {
+    const n = await db.updateAppointment(actor, id, {
+      title, location: String(form.get("location") ?? ""),
+      run_type: String(form.get("run_type") ?? "") || null,
+      target_m: kmv === null || !Number.isFinite(kmv) ? null : Math.round(kmv * 1000),
+      target_pace: pm ? Number(pm[1]) * 60 + Number(pm[2]) : null,
+      ...(scope === "one" && date ? { start_at: bangkokLocalToIso(date) } : {}),
+      ...(scope === "series" && /^\d{2}:\d{2}$/.test(String(form.get("time") ?? "")) ? { time: String(form.get("time")) } : {}),
+    }, scope);
+    revalidatePath("/app/calendar");
+    revalidatePath(`/plan/${String(form.get("share") ?? id)}`);
+    return { ok: n > 1 ? `แก้ไข ${n} วันแล้ว คนที่เข้าร่วมได้รับแจ้ง` : "แก้ไขนัดแล้ว คนที่เข้าร่วมได้รับแจ้ง" };
+  } catch (e) {
+    return { error: friendlyError(e) };
+  }
 }
 
 export async function respondInvite(form: FormData) {
