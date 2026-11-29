@@ -35,7 +35,7 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
           <p className="mb-2 font-semibold">ค่าที่ต้องกรอกตอนสร้างแอปใน strava.com/settings/api</p>
           <dl className="grid grid-cols-[180px_1fr] gap-x-3 gap-y-1.5 text-sm">
             <dt className="text-slate-muted">Application Name</dt><dd>Wing</dd>
-            <dt className="text-slate-muted">Category</dt><dd>Training</dd>
+            <dt className="text-slate-muted">Category</dt><dd>Data Importer</dd>
             <dt className="text-slate-muted">Website</dt><dd>{`https://${callbackDomain}`}</dd>
             <dt className="text-slate-muted">Authorization Callback Domain</dt><dd className="font-mono">{callbackDomain}</dd>
           </dl>
