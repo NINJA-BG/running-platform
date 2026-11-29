@@ -8,6 +8,9 @@ import { stravaConfigured } from "@/lib/config";
 // Tokens stay on the server (Firestore denies all client access).
 
 const API = "https://www.strava.com/api/v3";
+// Trim: values pasted into Vercel often carry a stray space or newline.
+const CID = () => (CID()).trim();
+const SECRET = () => (SECRET()).trim();
 const OAUTH = "https://www.strava.com/oauth";
 
 export type StravaLink = {
@@ -19,12 +22,12 @@ export type StravaLink = {
 const SPORT: Record<string, string> = { Run: "run", TrailRun: "trail_run", Walk: "walk", Hike: "hike" };
 
 export function verifyToken() {
-  return createHmac("sha256", process.env.STRAVA_CLIENT_SECRET ?? "").update("wing-strava-webhook").digest("hex").slice(0, 32);
+  return createHmac("sha256", SECRET()).update("wing-strava-webhook").digest("hex").slice(0, 32);
 }
 
 export function authorizeUrl(redirectUri: string, state: string) {
   const u = new URL(`${OAUTH}/authorize`);
-  u.searchParams.set("client_id", process.env.STRAVA_CLIENT_ID ?? "");
+  u.searchParams.set("client_id", CID());
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("response_type", "code");
   u.searchParams.set("approval_prompt", "auto");
@@ -38,7 +41,7 @@ type TokenResponse = { access_token: string; refresh_token: string; expires_at: 
 async function tokenRequest(body: Record<string, string>): Promise<TokenResponse> {
   const res = await fetch(`${OAUTH}/token`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_id: process.env.STRAVA_CLIENT_ID, client_secret: process.env.STRAVA_CLIENT_SECRET, ...body }),
+    body: JSON.stringify({ client_id: CID(), client_secret: SECRET(), ...body }),
   });
   if (!res.ok) fail("STRAVA_AUTH_FAILED");
   return res.json();
@@ -165,7 +168,7 @@ export async function disconnectAthlete(athleteId: number) {
 // Webhook subscription (one per Strava app). Admin-only button calls this.
 export async function subscriptionStatus() {
   if (!stravaConfigured()) return null;
-  const u = `${API}/push_subscriptions?client_id=${process.env.STRAVA_CLIENT_ID}&client_secret=${process.env.STRAVA_CLIENT_SECRET}`;
+  const u = `${API}/push_subscriptions?client_id=${encodeURIComponent(CID())}&client_secret=${encodeURIComponent(SECRET())}`;
   const res = await fetch(u, { cache: "no-store" });
   if (!res.ok) return null;
   const rows = (await res.json()) as { id: number; callback_url: string }[];
@@ -174,10 +177,16 @@ export async function subscriptionStatus() {
 
 export async function subscribe(callbackUrl: string) {
   const form = new URLSearchParams({
-    client_id: process.env.STRAVA_CLIENT_ID ?? "", client_secret: process.env.STRAVA_CLIENT_SECRET ?? "",
+    client_id: CID(), client_secret: SECRET(),
     callback_url: callbackUrl, verify_token: verifyToken(),
   });
   const res = await fetch(`${API}/push_subscriptions`, { method: "POST", body: form });
-  if (!res.ok) fail("STRAVA_SUBSCRIBE_FAILED");
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    console.error("strava subscribe failed", res.status, detail.slice(0, 500));
+    // Already subscribed counts as success.
+    if (/already exists/i.test(detail)) return { ok: true };
+    throw Object.assign(new Error("STRAVA_SUBSCRIBE_FAILED"), { detail: `${res.status} ${detail.slice(0, 200)}` });
+  }
   return res.json();
 }

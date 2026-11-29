@@ -86,7 +86,8 @@ export async function enableStravaWebhook() {
   try {
     await subscribe(await absoluteUrl("/api/strava/webhook"));
   } catch (e) {
-    back(backTo, "error", friendlyError(e));
+    const d = (e as { detail?: string }).detail;
+    back(backTo, "error", `${friendlyError(e)}${d ? ` (Strava: ${d})` : ""}`);
   }
   revalidatePath(backTo);
   back(backTo, "ok", "เปิดซิงก์อัตโนมัติกับ Strava แล้ว");

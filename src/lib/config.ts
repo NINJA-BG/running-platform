@@ -31,7 +31,7 @@ export function hasServiceAccount() {
   );
 }
 
-export const stravaConfigured = () => Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET);
+export const stravaConfigured = () => Boolean(process.env.STRAVA_CLIENT_ID?.trim() && process.env.STRAVA_CLIENT_SECRET?.trim());
 
 export type ConfigItem = { key: string; label: string; required: boolean; present: boolean; where: string; purpose: string };
 
