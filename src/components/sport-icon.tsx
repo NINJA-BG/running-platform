@@ -1,3 +1,4 @@
+import { StarIcon, UsersIcon } from "@/components/icons";
 // Pictograms for each sport, plus a round colored badge for lists.
 const RUNNER = (
   <>
@@ -35,7 +36,7 @@ export function SportBadge({ sport, size = 44, ring }: { sport: string; size?: n
       </span>
       {ring && (
         <span className={`absolute -bottom-0.5 -right-0.5 flex size-[18px] items-center justify-center rounded-full border-2 border-card text-[9px] font-bold ${ring === "event" ? "bg-[#ffb020] text-ink" : "bg-[#5b8cff] text-white"}`} aria-hidden="true">
-          {ring === "event" ? "★" : "G"}
+          {ring === "event" ? <StarIcon size={10} /> : <UsersIcon size={10} />}
         </span>
       )}
     </span>

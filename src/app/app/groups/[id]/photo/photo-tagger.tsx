@@ -1,4 +1,5 @@
 "use client";
+import { CameraIcon } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { decode } from "@/lib/upload-client";
@@ -210,7 +211,7 @@ export function PhotoTagger({ groupId, groupName, startAt, members }: { groupId:
     <div className="flex flex-col gap-3 px-5">
       {!img ? (
         <label className="relative flex min-h-56 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line-2 bg-ink-2 px-6 text-center">
-          <span className="text-4xl" aria-hidden="true">📸</span>
+          <span className="flex size-16 items-center justify-center rounded-full bg-lime-soft text-lime"><CameraIcon size={30} /></span>
           <span className="font-semibold">{busy === "load" ? "กำลังเปิดรูป…" : "เลือกรูปกลุ่ม"}</span>
           <span className="text-xs text-muted">แล้วแตะที่หน้าแต่ละคนเพื่อบอกว่าเป็นใคร ผลวิ่งของคนนั้นจะขึ้นบนภาพ</span>
           <input type="file" accept="image/*" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ""; }} className="absolute inset-0 opacity-0" />

@@ -1,4 +1,5 @@
 "use client";
+import { HeartIcon } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { get, set, del } from "idb-keyval";
@@ -464,7 +465,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
             <div className="flex flex-wrap justify-center gap-2">
               {canHr && (
                 <button type="button" onClick={pairHr} className={`flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] ${hrName ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-soft"}`}>
-                  <span aria-hidden="true">❤</span>{hrName ? `${hrName}${hr ? ` · ${hr}` : ""}` : "เชื่อมนาฬิกา / สายคาดอก"}
+                  <HeartIcon size={15} />{hrName ? `${hrName}${hr ? ` · ${hr}` : ""}` : "เชื่อมนาฬิกา / สายคาดอก"}
                 </button>
               )}
             </div>
@@ -493,7 +494,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
               </div>
             )}
             {hrName && (
-              <p className="-mt-1 text-center text-sm text-soft"><span aria-hidden="true" className="text-[#ff6b6b]">❤</span> {hr ?? "--"} bpm</p>
+              <p className="-mt-1 text-center text-sm text-soft"><HeartIcon size={15} className="-mt-0.5 inline text-[#ff6b6b]" /> {hr ?? "--"} bpm</p>
             )}
             {ctx.targetM ? (
               <div className="flex flex-col gap-1">

@@ -5,6 +5,7 @@ import { sportLabel, workoutLabel } from "@/lib/sports";
 import { PageHead } from "@/components/page-head";
 import { Empty, Stat } from "@/components/ui";
 import { SportBadge } from "@/components/sport-icon";
+import { WatchIcon } from "@/components/icons";
 import { duration, km, pace, thDate } from "@/lib/format";
 
 export const metadata = { title: "ประวัติการวิ่ง" };
@@ -19,7 +20,7 @@ export default async function RunsPage() {
   const name = (r: (typeof runs)[number]) => events.find((e) => e?.id === r.event_id)?.name ?? groups.find((g) => g?.id === r.group_id)?.name ?? `${sportLabel(r.sport)}ส่วนตัว`;
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 pb-6">
-      <PageHead title="ประวัติการวิ่ง" right={<Link href="/app/runs/import" className="flex min-h-10 items-center gap-1.5 rounded-full border border-line-2 px-3.5 text-sm"><span aria-hidden="true">⌚</span>นำเข้าจากนาฬิกา</Link>} />
+      <PageHead title="ประวัติการวิ่ง" right={<Link href="/app/runs/import" className="flex min-h-10 items-center gap-1.5 rounded-full border border-line-2 px-3.5 text-sm"><WatchIcon size={17} />นำเข้าจากนาฬิกา</Link>} />
       <div className="grid grid-cols-3 gap-2.5 px-5">
         <Stat label="ครั้ง" value={s.sessions} />
         <Stat label="ระยะรวม" value={km(s.distance_m, 1)} unit="กม." />
@@ -34,7 +35,7 @@ export default async function RunsPage() {
                 <p className="flex items-center gap-1.5 truncate font-semibold">
                   <span className="truncate">{name(r)}</span>
                   {r.client_info?.startsWith("import:strava") && <span className="shrink-0 rounded-full bg-[#fc5200]/15 px-1.5 py-px text-[10px] font-semibold text-[#ff8a4c]">Strava</span>}
-                  {r.client_info?.startsWith("import:") && !r.client_info.startsWith("import:strava") && <span className="shrink-0 rounded-full bg-line px-1.5 py-px text-[10px] text-soft">⌚ นาฬิกา</span>}
+                  {r.client_info?.startsWith("import:") && !r.client_info.startsWith("import:strava") && <span className="shrink-0 rounded-full bg-line px-1.5 py-px text-[10px] text-soft"><WatchIcon size={11} className="-mt-px mr-0.5 inline" />นาฬิกา</span>}
                 </p>
                 <p className="text-xs text-muted">{sportLabel(r.sport)}{workoutLabel(r.sport, r.run_type) ? ` · ${workoutLabel(r.sport, r.run_type)}` : ""} · {thDate(r.started_at, true)} · {duration(r.moving_seconds)} · {pace(r.moving_seconds / (Number(r.distance_m) / 1000))} /กม.</p>
               </div>

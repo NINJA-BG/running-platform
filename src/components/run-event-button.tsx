@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TimerIcon } from "@/components/icons";
 import { runWindow } from "@/lib/run-window";
 
 const when = (iso: string) => new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
@@ -19,7 +20,7 @@ export function RunEventButton({ registrationId, event, done, full }: {
   if (w.state === "before") {
     return (
       <span className={`${size} items-center justify-center gap-2 rounded-full border border-line-2 text-sm text-soft`}>
-        <span aria-hidden="true">⏱</span>เริ่มวิ่งได้ {when(w.opensAt)}
+        <TimerIcon size={16} />เริ่มวิ่งได้ {when(w.opensAt)}
       </span>
     );
   }

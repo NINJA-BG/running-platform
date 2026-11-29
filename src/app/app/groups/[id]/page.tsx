@@ -7,6 +7,7 @@ import { PageHead } from "@/components/page-head";
 import { Alert, Avatar } from "@/components/ui";
 import { duration, km, pace, thDate } from "@/lib/format";
 import { InviteShare } from "./invite-share";
+import { CameraIcon } from "@/components/icons";
 import { absoluteUrl, qrSvg } from "@/lib/qr";
 import { deleteGroupPhoto, leaveGroup } from "@/app/actions/social";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -75,7 +76,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
           <section id="photos" aria-labelledby="photos-h" className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <h2 id="photos-h" className="text-[15px] font-semibold">รูปกลุ่ม {photos.length ? `(${photos.length})` : ""}</h2>
-              <Link href={`/app/groups/${id}/photo`} className="flex min-h-9 items-center gap-1.5 rounded-full bg-lime px-3.5 text-[13px] font-semibold text-ink">📸 เพิ่มรูป + แท็กผลวิ่ง</Link>
+              <Link href={`/app/groups/${id}/photo`} className="flex min-h-9 items-center gap-1.5 rounded-full bg-lime px-3.5 text-[13px] font-semibold text-ink"><CameraIcon size={16} />เพิ่มรูป + แท็กผลวิ่ง</Link>
             </div>
             {photo && <Alert tone="ok">บันทึกรูปแล้ว คนที่ถูกแท็กได้รับแจ้งเตือน</Alert>}
             {photos.length === 0 ? (

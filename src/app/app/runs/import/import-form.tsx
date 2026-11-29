@@ -1,4 +1,5 @@
 "use client";
+import { WatchIcon } from "@/components/icons";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { parseActivityFile, summarize, thinPoints, type FilePoint } from "@/lib/activity-file";
@@ -61,7 +62,7 @@ export function ImportForm({ regs }: { regs: Reg[] }) {
   return (
     <div className="flex flex-col gap-4 px-5">
       <label className="relative flex min-h-36 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-line-2 bg-ink-2 px-4 text-center">
-        <span className="text-3xl" aria-hidden="true">⌚</span>
+        <span className="flex size-14 items-center justify-center rounded-full bg-lime-soft text-lime"><WatchIcon size={28} /></span>
         <span className="font-semibold">{busy && !file ? "กำลังอ่านไฟล์…" : file ? file.name : "เลือกไฟล์จากนาฬิกา"}</span>
         <span className="text-xs text-muted">.fit · .gpx · .tcx</span>
         <input type="file" accept=".fit,.gpx,.tcx,application/gpx+xml,application/vnd.garmin.tcx+xml,application/octet-stream" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} className="absolute inset-0 opacity-0" />
