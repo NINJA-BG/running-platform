@@ -4,6 +4,7 @@ import { getEvent, getGroup, mySessions, runnerStats } from "@/lib/db";
 import { sportLabel, workoutLabel } from "@/lib/sports";
 import { PageHead } from "@/components/page-head";
 import { Empty, Stat } from "@/components/ui";
+import { SportBadge } from "@/components/sport-icon";
 import { duration, km, pace, thDate } from "@/lib/format";
 
 export const metadata = { title: "ประวัติการวิ่ง" };
@@ -27,9 +28,14 @@ export default async function RunsPage() {
       <div className="flex flex-col gap-2 px-5">
         {runs.length === 0 ? <Empty title="ยังไม่มีประวัติการวิ่ง"><Link href="/app/run" className="text-lime">เริ่มวิ่งครั้งแรก</Link></Empty> :
           runs.map((r) => (
-            <Link key={r.id} href={`/app/runs/${r.id}`} className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-3">
-              <div className="min-w-0">
-                <p className="truncate font-semibold">{name(r)}</p>
+            <Link key={r.id} href={`/app/runs/${r.id}`} className="flex items-center gap-3 rounded-2xl border border-line bg-card px-3.5 py-3 transition-colors active:bg-ink-2">
+              <SportBadge sport={r.sport ?? "run"} ring={r.event_id ? "event" : r.group_id ? "group" : null} />
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-1.5 truncate font-semibold">
+                  <span className="truncate">{name(r)}</span>
+                  {r.client_info?.startsWith("import:strava") && <span className="shrink-0 rounded-full bg-[#fc5200]/15 px-1.5 py-px text-[10px] font-semibold text-[#ff8a4c]">Strava</span>}
+                  {r.client_info?.startsWith("import:") && !r.client_info.startsWith("import:strava") && <span className="shrink-0 rounded-full bg-line px-1.5 py-px text-[10px] text-soft">⌚ นาฬิกา</span>}
+                </p>
                 <p className="text-xs text-muted">{sportLabel(r.sport)}{workoutLabel(r.sport, r.run_type) ? ` · ${workoutLabel(r.sport, r.run_type)}` : ""} · {thDate(r.started_at, true)} · {duration(r.moving_seconds)} · {pace(r.moving_seconds / (Number(r.distance_m) / 1000))} /กม.</p>
               </div>
               <p className="shrink-0 font-display text-xl font-semibold">{km(r.distance_m)}<span className="ml-1 text-xs font-normal text-muted">กม.</span></p>

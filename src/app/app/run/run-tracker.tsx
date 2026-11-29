@@ -9,6 +9,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { SPORTS, typesFor, sportLabel, workoutLabel, isSport, type SportId } from "@/lib/sports";
 import { connectHr, hrSupported } from "@/lib/heart-rate";
+import { SportGlyph } from "@/components/sport-icon";
 import { clearLiveNotification, isIos, showLiveNotification, type LiveState } from "@/lib/live-card";
 
 const LiveMap = dynamic(() => import("@/components/live-map").then((m) => m.LiveMap), { ssr: false, loading: () => <div className="absolute inset-0 bg-ink-2" /> });
@@ -637,9 +638,5 @@ function Stat({ label, value, unit, big, muted }: { label: string; value: string
 }
 
 function SportIcon({ sport }: { sport: string }) {
-  const common = { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
-  if (sport === "walk") return <svg {...common}><circle cx="13" cy="4" r="2" /><path d="M10 21l2-6 3 3v3M12 15l1-5-3 2-1 3M13 10l3 3h3" /></svg>;
-  if (sport === "trail_run") return <svg {...common}><path d="M3 20l6-9 4 5 3-4 5 8z" /><circle cx="16" cy="5" r="2" /></svg>;
-  if (sport === "hike") return <svg {...common}><path d="M3 20l7-11 4 6 2-3 5 8z" /><path d="M10 9V4" /></svg>;
-  return <svg {...common}><circle cx="15" cy="4" r="2" /><path d="M6 21l3-6 3 2 1 4M9 15l2-6 4 2 3 3M11 9L7 10l-2 3" /></svg>;
+  return <SportGlyph sport={sport} size={20} />;
 }
