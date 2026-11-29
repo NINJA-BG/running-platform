@@ -69,3 +69,23 @@ describe("run schedules", () => {
     await expect(dbm.createPlan(owner, { title: "x", location: null, visibility: "friends", kind: "weekly", from, to: from, time: "06:00", rows: [] }, [])).rejects.toThrow("PLAN_EMPTY");
   });
 });
+
+describe("sharing a schedule", () => {
+  it("lets someone with the link join and leave the remaining days", async () => {
+    const stranger: Actor = { id: "rec-stranger", role: "runner" };
+    await dbm.ensureUser(stranger.id, "s@r.th", "S");
+    const from = new Date(Date.now() + 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+    const to = new Date(Date.now() + 10 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+    const r = await dbm.createPlan(owner, { title: "แชร์", location: null, visibility: "friends", kind: "daily", from, to, time: "06:00", rows: [{ key: from, run_type: "easy", target_m: 5000, target_pace: 420 }, { key: to, run_type: "long", target_m: 10000, target_pace: 450 }] }, []);
+    const p = await dbm.getPlan(r.seriesId);
+    expect(p!.items).toHaveLength(2);
+    expect((await dbm.joinPlan(stranger, r.seriesId)).added).toBe(2);
+    expect((await dbm.getPlan(r.seriesId))!.joined).toBe(1);
+    expect((await dbm.listNotifications(owner.id)).some((n) => n.title.includes("เข้าร่วมตาราง"))).toBe(true);
+    const cal = await dbm.myAppointments(stranger.id, new Date().toISOString(), new Date(Date.now() + 30 * 86400e3).toISOString());
+    expect(cal.filter((a) => a.series_id === r.seriesId)).toHaveLength(2);
+    await dbm.leavePlan(stranger, r.seriesId);
+    expect((await dbm.getPlan(r.seriesId))!.joined).toBe(0);
+    expect(await dbm.getPlan("nope")).toBeNull();
+  });
+});

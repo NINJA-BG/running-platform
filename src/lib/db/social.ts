@@ -302,6 +302,50 @@ export async function createPlan(
   return { ids, seriesId, sent: friends.length, failed };
 }
 
+// ---------- sharing a schedule / appointment by link ----------
+// The share id is the series id (or a single appointment's id): random and unguessable, so the link
+// itself is the permission to view. Joining needs a signed-in account.
+export async function getPlan(shareId: string) {
+  let items = await list<Appointment>(col(C.appointments).where("series_id", "==", shareId));
+  if (!items.length) {
+    const one = await getDoc<Appointment>(C.appointments, shareId);
+    if (one) items = [one];
+  }
+  if (!items.length) return null;
+  items.sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const owner = await getProfile(items[0].owner_id);
+  const inv = await listIn<Invite>(C.invites, "appointment_id", items.map((a) => a.id));
+  const people = new Set(inv.filter((i) => i.status === "accepted").map((i) => i.user_id));
+  return { items, owner, ownerId: items[0].owner_id, title: items[0].title, location: items[0].location, repeat: items[0].repeat ?? null, joined: people.size, invites: inv };
+}
+
+export async function joinPlan(actor: Actor, shareId: string) {
+  const p = await getPlan(shareId);
+  if (!p) fail("NOT_FOUND");
+  if (p!.ownerId === actor.id) return { added: 0 };
+  const now = new Date(Date.now() - 3600e3).toISOString();
+  let added = 0;
+  const batch = db().batch();
+  for (const a of p!.items.filter((x) => x.start_at >= now)) {
+    batch.set(ref(C.invites, pairId(a.id, actor.id)), { appointment_id: a.id, user_id: actor.id, owner_id: p!.ownerId, status: "accepted", created_at: nowIso() } satisfies Invite);
+    added++;
+  }
+  if (!added) fail("PLAN_OVER");
+  await batch.commit();
+  const me = await getProfile(actor.id);
+  await notify(p!.ownerId, "invite", `${me?.display_name ?? "นักวิ่ง"} เข้าร่วม${p!.items.length > 1 ? "ตาราง" : "นัด"}วิ่งของคุณ`, `${p!.title} · ${added} วัน`, "/app/calendar", { share_id: shareId });
+  return { added };
+}
+
+export async function leavePlan(actor: Actor, shareId: string) {
+  const p = await getPlan(shareId);
+  if (!p) fail("NOT_FOUND");
+  const now = new Date().toISOString();
+  const batch = db().batch();
+  for (const a of p!.items.filter((x) => x.start_at >= now)) batch.delete(ref(C.invites, pairId(a.id, actor.id)));
+  await batch.commit();
+}
+
 // Delete one occurrence, or (scope "series") this and every later occurrence of the series.
 export async function deleteAppointment(actor: Actor, id: string, scope: "one" | "series" = "one") {
   const a = await getDoc<Appointment>(C.appointments, id);

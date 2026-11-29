@@ -177,3 +177,20 @@ export async function createRunPlan(_: ApptState, form: FormData): Promise<ApptS
     return { error: friendlyError(e) };
   }
 }
+
+export async function joinPlanAction(form: FormData) {
+  const id = String(form.get("id"));
+  const { actor } = await me(`/plan/${id}`);
+  let q = "joined=1";
+  try { await db.joinPlan(actor, id); } catch (e) { q = `error=${encodeURIComponent(friendlyError(e))}`; }
+  revalidatePath(`/plan/${id}`);
+  redirect(`/plan/${id}?${q}`);
+}
+
+export async function leavePlanAction(form: FormData) {
+  const id = String(form.get("id"));
+  const { actor } = await me(`/plan/${id}`);
+  try { await db.leavePlan(actor, id); } catch {}
+  revalidatePath(`/plan/${id}`);
+  redirect(`/plan/${id}?left=1`);
+}

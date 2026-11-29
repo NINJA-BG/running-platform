@@ -14,7 +14,7 @@ const REPEAT_LABEL: Record<string, string> = { daily: "ทุกวัน", week
 
 export const metadata = { title: "ปฏิทินนัดวิ่ง" };
 
-type Item = { key: string; time: string; title: string; meta: string; kind: "appt" | "event" | "group"; href?: string; inviteId?: string; inviteStatus?: string; ownId?: string; series?: string | null };
+type Item = { key: string; time: string; title: string; meta: string; kind: "appt" | "event" | "group"; href?: string; inviteId?: string; inviteStatus?: string; ownId?: string; series?: string | null; share?: string };
 const MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 
 export default async function Calendar({ searchParams }: { searchParams: Promise<{ m?: string; d?: string; new?: string }> }) {
@@ -36,7 +36,7 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
   for (const a of appts) {
     if (a.owner_id === user.id) {
       const inv = a.invites;
-      items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", ownId: a.id, series: a.series_id ? `${REPEAT_LABEL[a.repeat ?? "weekly"]} · ครั้งที่ ${a.occurrence}/${a.occurrences}` : null,
+      items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", ownId: a.id, share: a.series_id ?? a.id, series: a.series_id ? `${REPEAT_LABEL[a.repeat ?? "weekly"]} · ครั้งที่ ${a.occurrence}/${a.occurrences}` : null,
         meta: `${plan(a)}${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.target_pace ? ` · เพซ ${pace(a.target_pace)}` : ""}${a.location ? ` · ${a.location}` : ""} · ${a.visibility === "public" ? "สาธารณะ" : "เฉพาะเพื่อน"}${inv.length ? ` · ชวน ${inv.length} คน (ตอบรับ ${inv.filter((i) => i.status === "accepted").length})` : ""}` });
     } else if (a.my_invite) {
       items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", inviteId: a.id, inviteStatus: a.my_invite.status, series: a.series_id ? `${REPEAT_LABEL[a.repeat ?? "weekly"]} · ครั้งที่ ${a.occurrence}/${a.occurrences}` : null,
@@ -115,7 +115,8 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
               ) : <span className="text-xs text-lime">{it.inviteStatus === "accepted" ? "ตอบรับแล้ว" : "ตอบว่าไม่สะดวก"}{it.series ? " (ใช้กับครั้งถัดไปในชุดด้วย)" : ""}</span>
             )}
             {it.ownId && (
-              <div className="flex gap-4">
+              <div className="flex flex-wrap items-center gap-4">
+                {it.share && <Link href={`/plan/${it.share}`} className="text-xs font-semibold text-lime">{it.series ? "แชร์ตาราง" : "แชร์นัด"}</Link>}
                 <form action={deleteAppointment}><input type="hidden" name="id" value={it.ownId} /><ConfirmButton message="ลบนัดนี้? เพื่อนที่ชวนไว้จะไม่เห็นนัดนี้อีก" className="text-xs text-[#ff8a8a]">{it.series ? "ลบเฉพาะนัดนี้" : "ลบนัด"}</ConfirmButton></form>
                 {it.series && <form action={deleteAppointment}><input type="hidden" name="id" value={it.ownId} /><input type="hidden" name="scope" value="series" /><ConfirmButton message="ลบนัดนี้และนัดถัดไปทั้งหมดในชุด?" className="text-xs text-[#ff8a8a]">ลบนัดนี้และครั้งถัดไปทั้งหมด</ConfirmButton></form>}
               </div>
