@@ -124,7 +124,7 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
           </div>
         ))}
 
-        <NewAppointment defaultStart={`${sel}T06:00`} friends={mutual} openInitially={sp.new === "1"} />
+        <NewAppointment defaultStart={`${sel}T06:00`} friends={mutual} openInitially={sp.new === "1" || sp.new === "public"} defaultPublic={sp.new === "public"} />
 
         <div className="flex flex-col gap-2 rounded-2xl bg-ink-2 p-3.5">
           <span className="text-[13px] font-semibold">ให้เพื่อนติดตามนัดวิ่งของคุณ</span>

@@ -89,3 +89,22 @@ describe("sharing a schedule", () => {
     expect(await dbm.getPlan("nope")).toBeNull();
   });
 });
+
+describe("open runs (ชวนกันวิ่ง)", () => {
+  it("lists public runs once per schedule, with per-day places", async () => {
+    const from = new Date(Date.now() + 2 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+    const to = new Date(Date.now() + 3 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+    const r = await dbm.createPlan(owner, { title: "ชวนวิ่งสวนลุม", location: "สวนลุม", visibility: "public", kind: "daily", from, to, time: "06:00", rows: [
+      { key: from, run_type: "easy", target_m: 5000, target_pace: 420, location: null },
+      { key: to, run_type: "long", target_m: 10000, target_pace: 450, location: "สวนรถไฟ" },
+    ] }, []);
+    const runs = await dbm.listCommunityRuns();
+    const mine = runs.filter((x) => x.shareId === r.seriesId);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ days: 2, location: "สวนลุม", going: 1 });
+    const p = await dbm.getPlan(r.seriesId);
+    expect(p!.items.map((a) => a.location)).toEqual(["สวนลุม", "สวนรถไฟ"]);
+    // friends-only plans are not listed
+    expect(runs.some((x) => x.title === "แชร์")).toBe(false);
+  });
+});

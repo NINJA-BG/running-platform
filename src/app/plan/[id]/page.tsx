@@ -92,7 +92,7 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
               return (
                 <li key={a.id} className={`grid grid-cols-[88px_1fr_auto] items-center gap-2 border-b border-line px-3.5 py-2.5 last:border-b-0 ${past ? "opacity-45" : "bg-card"}`}>
                   <span><span className="block text-sm font-semibold">{day(a.start_at)}</span><span className="text-xs text-muted">{time(a.start_at)} น.</span></span>
-                  <span className="text-sm">{a.run_type ? workoutLabel("run", a.run_type) : "วิ่ง"}</span>
+                  <span className="min-w-0 text-sm">{a.run_type ? workoutLabel("run", a.run_type) : "วิ่ง"}{a.location && a.location !== p.location && <span className="flex items-center gap-1 truncate text-xs text-muted"><PinIcon size={12} />{a.location}</span>}</span>
                   <span className="text-right"><span className="block font-display font-semibold">{a.target_m ? `${km(a.target_m, 1)} กม.` : "–"}</span><span className="text-xs text-muted">{a.target_pace ? `${pace(a.target_pace)} /กม.` : ""}</span></span>
                 </li>
               );

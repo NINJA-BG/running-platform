@@ -3,12 +3,14 @@ import { PublicHeader } from "@/components/public-header";
 import { EventCard, type EventCardData } from "@/components/event-card";
 import { Alert, Empty } from "@/components/ui";
 import { isFirebaseConfigured } from "@/lib/config";
-import { listEventsByStatus, listPublicEvents, refreshEventStatuses } from "@/lib/db";
+import { listCommunityRuns, listEventsByStatus, listPublicEvents, refreshEventStatuses } from "@/lib/db";
+import { CommunityRuns } from "@/components/community-runs";
 
 export const metadata = { title: "กิจกรรม" };
 
 const FILTERS = [
   ["all", "ทั้งหมด"],
+  ["community", "ชวนกันวิ่ง"],
   ["virtual", "Virtual Run"],
   ["onsite", "On-site"],
   ["past", "จบแล้ว"],
@@ -17,13 +19,18 @@ const FILTERS = [
 export default async function EventsPage({ searchParams }: { searchParams: Promise<{ type?: string; q?: string }> }) {
   const { type = "all", q = "" } = await searchParams;
   let events: EventCardData[] = [];
+  let community: Awaited<ReturnType<typeof listCommunityRuns>> = [];
   let failed = false;
   if (isFirebaseConfigured()) {
     try {
       await refreshEventStatuses();
+      if (type === "all" || type === "community") {
+        community = (await listCommunityRuns(type === "community" ? 60 : 6)).filter((c) => !q.trim() || c.title.toLowerCase().includes(q.trim().toLowerCase()));
+      }
       const term = q.trim().toLowerCase();
       const rows = type === "past"
         ? (await listEventsByStatus("completed")).filter((e) => !term || e.name.toLowerCase().includes(term)).sort((a, b) => b.start_at.localeCompare(a.start_at))
+        : type === "community" ? []
         : await listPublicEvents({ type: type === "virtual" || type === "onsite" ? type : undefined, q: term || undefined });
       events = rows.slice(0, 60).map((e) => ({ ...e, event_distances: e.distances.map((d) => ({ label: d.label })) })) as unknown as EventCardData[];
     } catch (err) {
@@ -57,10 +64,15 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
           <Alert tone="warn">ระบบยังไม่ได้เชื่อมต่อฐานข้อมูล <Link href="/setup" className="underline">ดูหน้าตั้งค่า</Link></Alert>
         ) : failed ? (
           <Alert tone="bad">โหลดกิจกรรมไม่ได้ ลองรีเฟรชหน้า</Alert>
-        ) : events.length === 0 ? (
+        ) : type === "community" ? (
+          <CommunityRuns runs={community} full />
+        ) : events.length === 0 && community.length === 0 ? (
           <Empty title="ไม่พบกิจกรรม">{q ? "ลองค้นด้วยคำอื่น" : "ยังไม่มีกิจกรรมในหมวดนี้"}</Empty>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{events.map((e) => <EventCard key={e.id} e={e} />)}</div>
+          <>
+            {type === "all" && <CommunityRuns runs={community} />}
+            {events.length > 0 && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{events.map((e) => <EventCard key={e.id} e={e} />)}</div>}
+          </>
         )}
       </main>
     </div>

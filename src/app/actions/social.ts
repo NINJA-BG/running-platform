@@ -158,7 +158,7 @@ const planSchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "เลือกวันเริ่ม"),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "เลือกวันสิ้นสุด"),
   time: z.string().regex(/^\d{2}:\d{2}$/, "เลือกเวลา"),
-  rows: z.array(z.object({ key: z.union([z.string(), z.number()]), run_type: z.string().nullable(), target_m: z.number().nullable(), target_pace: z.number().nullable() })).min(1, "เลือกวันที่จะวิ่งอย่างน้อย 1 วัน").max(62),
+  rows: z.array(z.object({ key: z.union([z.string(), z.number()]), run_type: z.string().nullable(), target_m: z.number().nullable(), target_pace: z.number().nullable(), location: z.string().max(160).nullable().optional() })).min(1, "เลือกวันที่จะวิ่งอย่างน้อย 1 วัน").max(62),
   invite: z.array(z.string()).max(50).default([]),
 });
 

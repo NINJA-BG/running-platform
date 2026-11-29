@@ -8,7 +8,7 @@ import { CalendarDayIcon, CalendarMonthIcon, PinIcon, RepeatIcon } from "@/compo
 
 type Friend = { user_id: string; display_name: string };
 type Kind = "once" | "daily" | "weekly" | "monthly";
-type Row = { run_type: string | null; km: string; pace: string };
+type Row = { run_type: string | null; km: string; pace: string; place?: string };
 
 const KINDS: { id: Kind; label: string; hint: string }[] = [
   { id: "once", label: "ครั้งเดียว", hint: "นัดวันเดียว" },
@@ -29,7 +29,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) 
 const dayLabel = (d: string) => new Intl.DateTimeFormat("th-TH", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(`${d}T00:00:00Z`));
 
 // One row editor: workout type chips, km, pace.
-function RowEditor({ label, row, onChange, onRemove }: { label: string; row: Row; onChange: (r: Row) => void; onRemove?: () => void }) {
+function RowEditor({ label, row, onChange, onRemove, placeHint }: { label: string; row: Row; onChange: (r: Row) => void; onRemove?: () => void; placeHint?: string }) {
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-ink-2 p-3">
       <div className="flex items-center justify-between">
@@ -57,11 +57,19 @@ function RowEditor({ label, row, onChange, onRemove }: { label: string; row: Row
           </span>
         </label>
       </div>
+      {placeHint !== undefined && (
+        <label className="flex flex-col gap-1 text-xs text-muted">สถานที่วันนี้
+          <span className="relative">
+            <PinIcon size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+            <input value={row.place ?? ""} onChange={(e) => onChange({ ...row, place: e.target.value.slice(0, 160) })} placeholder={placeHint || "เช่น สวนลุมพินี ประตู 2"} className={`${inputDark} h-11 w-full pl-9 text-[15px]`} />
+          </span>
+        </label>
+      )}
     </div>
   );
 }
 
-export function NewAppointment({ defaultStart, friends, openInitially }: { defaultStart: string; friends: Friend[]; openInitially: boolean }) {
+export function NewAppointment({ defaultStart, friends, openInitially, defaultPublic }: { defaultStart: string; friends: Friend[]; openInitially: boolean; defaultPublic?: boolean }) {
   const [open, setOpen] = useState(openInitially);
   const [kind, setKind] = useState<Kind | null>(null);
   const [onceState, onceAction] = useActionState<ApptState, FormData>(createAppointment, {});
@@ -69,7 +77,7 @@ export function NewAppointment({ defaultStart, friends, openInitially }: { defau
   const today = defaultStart.slice(0, 10);
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
-  const [vis, setVis] = useState<"friends" | "public">("friends");
+  const [vis, setVis] = useState<"friends" | "public">(defaultPublic ? "public" : "friends");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(addDays(today, 27));
@@ -108,7 +116,7 @@ export function NewAppointment({ defaultStart, friends, openInitially }: { defau
   const badPace = Object.values(rows).some((r) => r.pace && paceSec(r.pace) === null);
   const payload = JSON.stringify({
     title, location, visibility: vis, kind, from, to, time, invite: [...picked],
-    rows: Object.entries(rows).map(([key, r]) => ({ key, run_type: r.run_type, target_m: r.km ? Math.round(Number(r.km) * 1000) : null, target_pace: paceSec(r.pace) })),
+    rows: Object.entries(rows).map(([key, r]) => ({ key, run_type: r.run_type, target_m: r.km ? Math.round(Number(r.km) * 1000) : null, target_pace: paceSec(r.pace), location: r.place?.trim() || null })),
   });
 
   if (!open) return <button type="button" onClick={() => setOpen(true)} className="min-h-12 rounded-full bg-lime font-semibold text-ink">+ นัดวิ่ง / ตารางวิ่ง</button>;
@@ -145,7 +153,7 @@ export function NewAppointment({ defaultStart, friends, openInitially }: { defau
   const common = (
     <>
       <Field label={kind === "once" ? "ชื่อนัด" : "ชื่อตาราง"}><input name="title" value={title} onChange={(e) => setTitle(e.target.value)} required minLength={2} maxLength={100} placeholder={kind === "once" ? "เช่น วิ่งเย็นวันพุธ" : "เช่น ซ้อมมินิมาราธอน ธ.ค."} className={inputDark} /></Field>
-      <Field label="สถานที่ (ไม่บังคับ)"><input name="location" value={location} onChange={(e) => setLocation(e.target.value)} maxLength={160} className={inputDark} /></Field>
+      <Field label={kind === "once" ? "สถานที่ (ไม่บังคับ)" : "สถานที่หลัก (แต่ละวันเปลี่ยนได้ด้านล่าง)"}><input name="location" value={location} onChange={(e) => setLocation(e.target.value)} maxLength={160} className={inputDark} /></Field>
     </>
   );
   const social = (
@@ -165,7 +173,8 @@ export function NewAppointment({ defaultStart, friends, openInitially }: { defau
       </fieldset>
       <input type="hidden" name="visibility" value={vis} />
       <fieldset><legend className="mb-2 text-sm font-medium">ใครเห็น</legend>
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-ink-2 p-1">{([["friends", "เฉพาะเพื่อน"], ["public", "สาธารณะ"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={vis === k} onClick={() => setVis(k)} className={`h-10 rounded-lg text-[13px] ${vis === k ? "bg-lime font-semibold text-ink" : "text-muted"}`}>{l}</button>)}</div>
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-ink-2 p-1">{([["friends", "เฉพาะเพื่อน"], ["public", "ชวนทุกคน"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={vis === k} onClick={() => setVis(k)} className={`h-10 rounded-lg text-[13px] ${vis === k ? "bg-lime font-semibold text-ink" : "text-muted"}`}>{l}</button>)}</div>
+        <p className="mt-1.5 text-xs text-muted">{vis === "public" ? "ขึ้นในหน้ากิจกรรม › ชวนกันวิ่ง ใครก็กดจอยได้ ไม่ต้องรออนุมัติ" : "เห็นเฉพาะเพื่อนที่ชวน"}</p>
       </fieldset>
     </>
   );
@@ -228,7 +237,7 @@ export function NewAppointment({ defaultStart, friends, openInitially }: { defau
           <legend className="mb-2 text-sm font-medium">แต่ละวันวิ่งอะไร {dailyDates.length >= 31 && <span className="text-xs font-normal text-muted">(สูงสุด 31 วัน)</span>}</legend>
           <div className="flex flex-col gap-2">
             {dailyDates.map((d) => rows[d] ? (
-              <RowEditor key={d} label={dayLabel(d)} row={rows[d]} onChange={(r) => setRow(d, r)} onRemove={() => setRow(d, null)} />
+              <RowEditor key={d} label={dayLabel(d)} row={rows[d]} onChange={(r) => setRow(d, r)} onRemove={() => setRow(d, null)} placeHint={location ? `ใช้ "${location}"` : ""} />
             ) : (
               <button key={d} type="button" onClick={() => toggle(d)} className="flex min-h-11 items-center justify-between rounded-xl border border-dashed border-line-2 px-3 text-sm text-muted">
                 <span>{dayLabel(d)} · พัก</span><span className="text-lime">+ วิ่งวันนี้</span>
@@ -242,7 +251,7 @@ export function NewAppointment({ defaultStart, friends, openInitially }: { defau
         <div className="flex flex-col gap-2">
           <p className="text-sm font-medium">แต่ละวันวิ่งอะไร</p>
           {Object.keys(rows).sort((a, b) => (kind === "weekly" ? ((Number(a) + 6) % 7) - ((Number(b) + 6) % 7) : Number(a) - Number(b))).map((k) => (
-            <RowEditor key={k} label={kind === "weekly" ? `ทุกวัน${WEEKDAYS_FULL[Number(k)]}` : `ทุกวันที่ ${k}`} row={rows[k]} onChange={(r) => setRow(k, r)} onRemove={() => setRow(k, null)} />
+            <RowEditor key={k} label={kind === "weekly" ? `ทุกวัน${WEEKDAYS_FULL[Number(k)]}` : `ทุกวันที่ ${k}`} row={rows[k]} onChange={(r) => setRow(k, r)} onRemove={() => setRow(k, null)} placeHint={location ? `ใช้ "${location}"` : ""} />
           ))}
         </div>
       )}

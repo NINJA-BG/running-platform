@@ -237,7 +237,7 @@ export async function createAppointment(
 // A schedule is a set of appointments over a date range. "daily" sets each date, "weekly" sets
 // weekdays (0 = Sunday … 6 = Saturday), "monthly" sets days of the month (1–31; months that are
 // shorter skip that day). Each row carries what to run: workout type, distance and target pace.
-export type PlanRow = { key: string | number; run_type: string | null; target_m: number | null; target_pace: number | null };
+export type PlanRow = { key: string | number; run_type: string | null; target_m: number | null; target_pace: number | null; location?: string | null };
 export const PLAN_MAX = 120;
 
 export function planDates(kind: Repeat, fromDate: string, toDate: string, time: string, rows: PlanRow[]) {
@@ -266,6 +266,7 @@ export async function createPlan(
     run_type: r.run_type ? String(r.run_type).slice(0, 20) : null,
     target_m: Number.isFinite(Number(r.target_m)) && Number(r.target_m) >= 100 && Number(r.target_m) <= 200000 ? Math.round(Number(r.target_m)) : null,
     target_pace: Number.isFinite(Number(r.target_pace)) && Number(r.target_pace) >= 150 && Number(r.target_pace) <= 1800 ? Math.round(Number(r.target_pace)) : null,
+    location: r.location ? String(r.location).trim().slice(0, 160) || null : null,
   }));
   const dates = planDates(p.kind, p.from, p.to, p.time, rows).filter((d) => Date.parse(d.start_at) > Date.now() - 3600e3);
   if (!dates.length) fail("PLAN_EMPTY");
@@ -282,7 +283,7 @@ export async function createPlan(
     const id = newId();
     ids.push(id);
     batch.set(ref(C.appointments, id), {
-      title: p.title, location: p.location, visibility: p.visibility, start_at: d.start_at, target_m: d.row.target_m,
+      title: p.title, location: d.row.location ?? p.location, visibility: p.visibility, start_at: d.start_at, target_m: d.row.target_m,
       run_type: d.row.run_type, target_pace: d.row.target_pace,
       owner_id: actor.id, group_id: null, reminded_24h: false, reminded_30m: false, created_at: nowIso(),
       series_id: seriesId, repeat: p.kind, occurrence: i + 1, occurrences: dates.length,
@@ -317,6 +318,31 @@ export async function getPlan(shareId: string) {
   const inv = await listIn<Invite>(C.invites, "appointment_id", items.map((a) => a.id));
   const people = new Set(inv.filter((i) => i.status === "accepted").map((i) => i.user_id));
   return { items, owner, ownerId: items[0].owner_id, title: items[0].title, location: items[0].location, repeat: items[0].repeat ?? null, joined: people.size, invites: inv };
+}
+
+// Open runs anyone can join ("ชวนกันวิ่ง"): public appointments/schedules, no approval needed.
+// One card per schedule, showing its next date.
+export async function listCommunityRuns(limit = 60) {
+  const from = new Date(Date.now() - 3600e3).toISOString(), to = new Date(Date.now() + 120 * 86400e3).toISOString();
+  const rows = (await list<Appointment>(col(C.appointments).where("start_at", ">=", from).where("start_at", "<=", to)))
+    .filter((a) => a.visibility === "public" && !a.group_id)
+    .sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const bySeries = new Map<string, { next: WithId<Appointment>; days: number }>();
+  for (const a of rows) {
+    const k = a.series_id ?? a.id;
+    const cur = bySeries.get(k);
+    if (cur) cur.days++;
+    else bySeries.set(k, { next: a, days: 1 });
+  }
+  const cards = [...bySeries.entries()].slice(0, limit);
+  const profiles = await profileMap(cards.map(([, v]) => v.next.owner_id));
+  const inv = cards.length ? await listIn<Invite>(C.invites, "appointment_id", cards.map(([, v]) => v.next.id)) : [];
+  return cards.map(([shareId, v]) => ({
+    shareId, title: v.next.title, start_at: v.next.start_at, location: v.next.location, days: v.days,
+    repeat: v.next.repeat ?? null, run_type: v.next.run_type ?? null, target_m: v.next.target_m, target_pace: v.next.target_pace ?? null,
+    owner: profiles.get(v.next.owner_id) ?? null,
+    going: 1 + inv.filter((i) => i.appointment_id === v.next.id && i.status === "accepted").length,
+  }));
 }
 
 export async function joinPlan(actor: Actor, shareId: string) {
