@@ -8,9 +8,11 @@ import { NewAppointment } from "./new-appointment";
 import { respondInvite, deleteAppointment } from "@/app/actions/social";
 import { ConfirmButton } from "@/components/confirm-button";
 
+const REPEAT_LABEL: Record<string, string> = { daily: "ทุกวัน", weekly: "ทุกสัปดาห์", monthly: "ทุกเดือน" };
+
 export const metadata = { title: "ปฏิทินนัดวิ่ง" };
 
-type Item = { key: string; time: string; title: string; meta: string; kind: "appt" | "event" | "group"; href?: string; inviteId?: string; inviteStatus?: string; ownId?: string };
+type Item = { key: string; time: string; title: string; meta: string; kind: "appt" | "event" | "group"; href?: string; inviteId?: string; inviteStatus?: string; ownId?: string; series?: string | null };
 const MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 
 export default async function Calendar({ searchParams }: { searchParams: Promise<{ m?: string; d?: string; new?: string }> }) {
@@ -32,10 +34,10 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
   for (const a of appts) {
     if (a.owner_id === user.id) {
       const inv = a.invites;
-      items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", ownId: a.id,
+      items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", ownId: a.id, series: a.series_id ? `${REPEAT_LABEL[a.repeat ?? "weekly"]} · ครั้งที่ ${a.occurrence}/${a.occurrences}` : null,
         meta: `นัดวิ่ง${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.location ? ` · ${a.location}` : ""} · ${a.visibility === "public" ? "สาธารณะ" : "เฉพาะเพื่อน"}${inv.length ? ` · ชวน ${inv.length} คน (ตอบรับ ${inv.filter((i) => i.status === "accepted").length})` : ""}` });
     } else if (a.my_invite) {
-      items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", inviteId: a.id, inviteStatus: a.my_invite.status,
+      items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", inviteId: a.id, inviteStatus: a.my_invite.status, series: a.series_id ? `${REPEAT_LABEL[a.repeat ?? "weekly"]} · ครั้งที่ ${a.occurrence}/${a.occurrences}` : null,
         meta: `${a.owner?.display_name ?? "เพื่อน"}ชวน${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.location ? ` · ${a.location}` : ""}` });
     }
   }
@@ -96,6 +98,7 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
         {list.length === 0 ? <p className="rounded-xl border border-dashed border-line-2 p-4 text-center text-[13px] text-muted">วันนี้ว่าง</p> : list.map((it, i) => (
           <div key={i} className="flex flex-col gap-1.5 rounded-2xl border border-l-4 border-line bg-card px-3.5 py-3" style={{ borderLeftColor: it.kind === "event" ? "#7fb2ff" : "#c6f432" }}>
             <div className="flex justify-between gap-2">{it.href ? <Link href={it.href} className="font-semibold">{it.title}</Link> : <span className="font-semibold">{it.title}</span>}<span className="font-display" style={{ color: it.kind === "event" ? "#7fb2ff" : "#c6f432" }}>{it.time}</span></div>
+            {it.series && <span className="w-fit rounded-full bg-lime-soft px-2 py-0.5 text-[11px] font-semibold text-lime">↻ {it.series}</span>}
             <span className="text-[13px] text-muted">{it.meta}</span>
             {it.inviteId && (
               it.inviteStatus === "invited" ? (
@@ -107,10 +110,13 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
                     </form>
                   ))}
                 </div>
-              ) : <span className="text-xs text-lime">{it.inviteStatus === "accepted" ? "ตอบรับแล้ว" : "ตอบว่าไม่สะดวก"}</span>
+              ) : <span className="text-xs text-lime">{it.inviteStatus === "accepted" ? "ตอบรับแล้ว" : "ตอบว่าไม่สะดวก"}{it.series ? " (ใช้กับครั้งถัดไปในชุดด้วย)" : ""}</span>
             )}
             {it.ownId && (
-              <form action={deleteAppointment}><input type="hidden" name="id" value={it.ownId} /><ConfirmButton message="ลบนัดนี้? เพื่อนที่ชวนไว้จะไม่เห็นนัดนี้อีก" className="text-xs text-[#ff8a8a]">ลบนัด</ConfirmButton></form>
+              <div className="flex gap-4">
+                <form action={deleteAppointment}><input type="hidden" name="id" value={it.ownId} /><ConfirmButton message="ลบนัดนี้? เพื่อนที่ชวนไว้จะไม่เห็นนัดนี้อีก" className="text-xs text-[#ff8a8a]">{it.series ? "ลบเฉพาะนัดนี้" : "ลบนัด"}</ConfirmButton></form>
+                {it.series && <form action={deleteAppointment}><input type="hidden" name="id" value={it.ownId} /><input type="hidden" name="scope" value="series" /><ConfirmButton message="ลบนัดนี้และนัดถัดไปทั้งหมดในชุด?" className="text-xs text-[#ff8a8a]">ลบนัดนี้และครั้งถัดไปทั้งหมด</ConfirmButton></form>}
+              </div>
             )}
           </div>
         ))}

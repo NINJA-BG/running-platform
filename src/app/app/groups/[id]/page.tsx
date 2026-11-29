@@ -2,24 +2,24 @@ import { nowMs } from "@/lib/time";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { getGroup, groupSummary, isGroupMember } from "@/lib/db";
+import { getGroup, groupSummary, isGroupMember, listGroupPhotos } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
 import { Alert, Avatar } from "@/components/ui";
 import { duration, km, pace, thDate } from "@/lib/format";
 import { InviteShare } from "./invite-share";
 import { absoluteUrl, qrSvg } from "@/lib/qr";
-import { leaveGroup } from "@/app/actions/social";
+import { deleteGroupPhoto, leaveGroup } from "@/app/actions/social";
 import { ConfirmButton } from "@/components/confirm-button";
 
-export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ created?: string; sort?: string }> }) {
+export default async function GroupPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ created?: string; sort?: string; photo?: string }> }) {
   const { id } = await params;
-  const { created, sort = "time" } = await searchParams;
+  const { created, sort = "time", photo } = await searchParams;
   const user = await requireUser(`/app/groups/${id}`);
   const g = await getGroup(id);
   if (!g) notFound();
   // Only members see the group; others join through the invite link.
   if (!(await isGroupMember(user.id, id))) redirect(`/g/${g.code}`);
-  const members = await groupSummary(id);
+  const [members, photos] = await Promise.all([groupSummary(id), listGroupPhotos(id)]);
   const finished = members.filter((m) => m.finished);
   const target = g.target_m ? g.target_m * 0.98 : 0;
   const ranked = [...finished].sort((a, b) => {
@@ -68,6 +68,43 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
                 );
               })}
             </ol>
+          </section>
+        )}
+
+        {(started || photos.length > 0) && (
+          <section id="photos" aria-labelledby="photos-h" className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <h2 id="photos-h" className="text-[15px] font-semibold">รูปกลุ่ม {photos.length ? `(${photos.length})` : ""}</h2>
+              <Link href={`/app/groups/${id}/photo`} className="flex min-h-9 items-center gap-1.5 rounded-full bg-lime px-3.5 text-[13px] font-semibold text-ink">📸 เพิ่มรูป + แท็กผลวิ่ง</Link>
+            </div>
+            {photo && <Alert tone="ok">บันทึกรูปแล้ว คนที่ถูกแท็กได้รับแจ้งเตือน</Alert>}
+            {photos.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-line-2 p-4 text-center text-[13px] text-muted">ถ่ายรูปรวมหลังวิ่งจบ แตะหน้าแต่ละคนเพื่อแท็ก ผลวิ่งของแต่ละคนจะขึ้นบนภาพ</p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {photos.map((p) => {
+                  const canDelete = p.by === user.id || g.owner_id === user.id || p.tagged.includes(user.id);
+                  const names = p.tags.map((t) => members.find((m) => m.user_id === t.user_id)?.display_name).filter(Boolean);
+                  return (
+                    <figure key={p.id} className="overflow-hidden rounded-2xl border border-line bg-card">
+                      <a href={p.url} target="_blank" rel="noopener noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p.url} alt={`รูปกลุ่ม${names.length ? ` มี ${names.join(", ")}` : ""}`} className="block w-full" loading="lazy" />
+                      </a>
+                      <figcaption className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs text-muted">
+                        <span className="min-w-0 truncate">{names.length ? `แท็ก: ${names.join(", ")}` : "ไม่มีแท็ก"}</span>
+                        {canDelete && (
+                          <form action={deleteGroupPhoto}>
+                            <input type="hidden" name="group_id" value={id} /><input type="hidden" name="photo_id" value={p.id} />
+                            <ConfirmButton message="ลบรูปนี้ออกจากกลุ่ม?" className="shrink-0 text-[#ff8a8a]">ลบรูป</ConfirmButton>
+                          </form>
+                        )}
+                      </figcaption>
+                    </figure>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 

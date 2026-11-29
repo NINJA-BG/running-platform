@@ -88,12 +88,15 @@ const apptSchema = z.object({
   target: z.string(),
   location: z.string().max(160).optional(),
   visibility: z.enum(["friends", "public"]),
+  repeat: z.enum(["none", "daily", "weekly", "monthly"]).default("none"),
+  count: z.coerce.number().int().min(1).max(60).default(1),
 });
 
 export async function createAppointment(_: ApptState, form: FormData): Promise<ApptState> {
   const parsed = apptSchema.safeParse({
     title: form.get("title"), start: form.get("start"), target: form.get("target") ?? "",
     location: form.get("location") ?? "", visibility: form.get("visibility"),
+    repeat: form.get("repeat") ?? "none", count: form.get("count") ?? 1,
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { actor } = await me("/app/calendar");
@@ -105,9 +108,12 @@ export async function createAppointment(_: ApptState, form: FormData): Promise<A
       title: parsed.data.title, start_at: startIso,
       target_m: Number.isFinite(target) && target >= 100 && target <= 200000 ? Math.round(target) : null,
       location: parsed.data.location || null, visibility: parsed.data.visibility,
-    }, form.getAll("invite").map(String).filter(Boolean));
+    }, form.getAll("invite").map(String).filter(Boolean), {
+      repeat: parsed.data.repeat === "none" ? null : parsed.data.repeat, count: parsed.data.count,
+    });
     revalidatePath("/app/calendar");
-    return { ok: `บันทึกนัดแล้ว${r.sent > 0 ? ` ส่งคำชวนถึง ${r.sent} คน` : ""} · จะเตือนก่อน 1 วัน และ 30 นาที${r.failed ? ` (ชวนไม่สำเร็จ ${r.failed} คน)` : ""}` };
+    const many = r.ids.length > 1 ? ` ${r.ids.length} ครั้ง` : "";
+    return { ok: `บันทึกนัด${many}แล้ว${r.sent > 0 ? ` ส่งคำชวนถึง ${r.sent} คน` : ""} · เตือนทุกนัดตามเวลาที่ผู้ดูแลตั้งไว้${r.failed ? ` (ชวนไม่สำเร็จ ${r.failed} คน)` : ""}` };
   } catch (e) {
     return { error: friendlyError(e) };
   }
@@ -115,7 +121,7 @@ export async function createAppointment(_: ApptState, form: FormData): Promise<A
 
 export async function deleteAppointment(form: FormData) {
   const { actor } = await me("/app/calendar");
-  try { await db.deleteAppointment(actor, String(form.get("id"))); } catch {}
+  try { await db.deleteAppointment(actor, String(form.get("id")), form.get("scope") === "series" ? "series" : "one"); } catch {}
   revalidatePath("/app/calendar");
   redirect("/app/calendar");
 }
@@ -127,4 +133,16 @@ export async function respondInvite(form: FormData) {
   try { await db.respondInvite(actor, String(form.get("appointment_id")), status); } catch {}
   revalidatePath(backTo);
   redirect(backTo);
+}
+
+export async function deleteGroupPhoto(form: FormData) {
+  const groupId = String(form.get("group_id"));
+  const { actor } = await me(`/app/groups/${groupId}`);
+  try {
+    const p = await db.deleteGroupPhoto(actor, String(form.get("photo_id")));
+    const { deleteFile } = await import("@/lib/storage");
+    await deleteFile(p.path).catch(() => {});
+  } catch {}
+  revalidatePath(`/app/groups/${groupId}`);
+  redirect(`/app/groups/${groupId}#photos`);
 }

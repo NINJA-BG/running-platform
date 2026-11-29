@@ -3,7 +3,7 @@
 const LIMIT = 850 * 1024; // the server keeps pictures in Firestore (max ~900 KB each)
 
 // Decode any photo the phone can show (including iPhone HEIC) into something we can draw.
-async function decode(file: File): Promise<{ img: CanvasImageSource; w: number; h: number }> {
+export async function decode(file: File): Promise<{ img: CanvasImageSource; w: number; h: number }> {
   try {
     const bmp = await createImageBitmap(file);
     return { img: bmp, w: bmp.width, h: bmp.height };

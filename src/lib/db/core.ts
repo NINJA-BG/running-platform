@@ -33,6 +33,7 @@ export const C = {
   pushTokens: "push_tokens",
   audit: "audit_logs",
   meta: "meta",
+  groupPhotos: "group_photos",
   stravaLinks: "strava_links",
   stravaAthletes: "strava_athletes",
 } as const;

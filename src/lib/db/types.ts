@@ -138,7 +138,10 @@ export type Follow = { follower_id: string; followee_id: string; created_at: str
 export type Appointment = {
   owner_id: string; title: string; start_at: string; target_m: number | null; location: string | null;
   visibility: "friends" | "public"; group_id: string | null; reminded_24h: boolean; reminded_30m: boolean; reminded_start?: boolean; created_at: string;
+  // Repeating appointments: every occurrence is its own document sharing a series id.
+  series_id?: string | null; repeat?: Repeat | null; occurrence?: number; occurrences?: number;
 };
+export type Repeat = "daily" | "weekly" | "monthly";
 export type Invite = { appointment_id: string; user_id: string; owner_id: string; status: "invited" | "accepted" | "declined"; created_at: string };
 
 export type NotifType = "event_open" | "due" | "invite" | "appointment" | "follow" | "goal" | "result" | "system";
@@ -169,3 +172,6 @@ export const DEFAULT_CATEGORIES = [
 
 export const VISIBLE_STATUSES: EventStatus[] = ["published", "registration_closed", "ongoing", "completed", "archived"];
 export const ACTIVE_STATUSES: EventStatus[] = ["published", "registration_closed", "ongoing"];
+
+export type PhotoTag = { user_id: string; x: number; y: number };
+export type GroupPhoto = { group_id: string; url: string; path: string; tags: PhotoTag[]; tagged: string[]; by: string; created_at: string };

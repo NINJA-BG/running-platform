@@ -6,7 +6,7 @@ import { getProfile, isFriend, notify, profileMap, type Actor } from "./users";
 import { getEvent, getRoute, isEventStaff, canSeeEvent } from "./events";
 import { isSport, validWorkout, type SportId } from "@/lib/sports";
 import { ageGroup, elevGain, finishFlags, ingest, parseBatch, passedCheckpoints, simplify, splitRows, splits, timedStatus, trimEnds, validLine, type IngestState } from "@/lib/run-engine";
-import { ACHIEVEMENTS, type EventDoc, type GroupMember, type LatLng, type Profile, type RaceResult, type Registration, type RunPhoto, type RunSession, type StoredPoint } from "./types";
+import { ACHIEVEMENTS, type EventDoc, type GroupMember, type GroupPhoto, type PhotoTag, type LatLng, type Profile, type RaceResult, type Registration, type RunPhoto, type RunSession, type StoredPoint } from "./types";
 
 export type SessionRow = WithId<RunSession>;
 const CHUNK_MAX = 800;
@@ -465,6 +465,43 @@ export async function groupSummary(groupId: string) {
       session_id: best?.id ?? null, distance_m: best?.distance_m ?? 0, moving_seconds: best?.moving_seconds ?? 0, finished: Boolean(best),
     };
   });
+}
+
+// ---------- group photos with tagged runners ----------
+export async function addGroupPhoto(actor: Actor, groupId: string, img: { url: string; path: string }, rawTags: unknown) {
+  const members = await list<GroupMember>(col(C.groupMembers).where("group_id", "==", groupId));
+  const ids = new Set(members.map((m) => m.user_id));
+  if (!ids.has(actor.id)) fail("FORBIDDEN");
+  const tags: PhotoTag[] = [];
+  for (const t of Array.isArray(rawTags) ? rawTags.slice(0, 40) : []) {
+    const u = String((t as PhotoTag)?.user_id ?? ""), x = Number((t as PhotoTag)?.x), y = Number((t as PhotoTag)?.y);
+    // Only group members can be tagged; each person once.
+    if (!ids.has(u) || tags.some((z) => z.user_id === u) || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) continue;
+    tags.push({ user_id: u, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
+  }
+  const id = newId();
+  await ref(C.groupPhotos, id).set({ group_id: groupId, url: img.url, path: img.path, tags, tagged: tags.map((t) => t.user_id), by: actor.id, created_at: nowIso() } satisfies GroupPhoto);
+  const g = await getDoc<{ name: string }>(C.groups, groupId);
+  const me = await getDoc<{ display_name: string }>(C.profiles, actor.id);
+  for (const t of tags) {
+    if (t.user_id === actor.id) continue;
+    await notify(t.user_id, "system", `${me?.display_name ?? "เพื่อน"} แท็กคุณในรูปกลุ่ม`, `${g?.name ?? "วิ่งกลุ่ม"} · พร้อมผลวิ่งของคุณบนภาพ`, `/app/groups/${groupId}#photos`, { group_id: groupId, photo_id: id });
+  }
+  return { id };
+}
+
+export async function listGroupPhotos(groupId: string) {
+  return (await list<GroupPhoto>(col(C.groupPhotos).where("group_id", "==", groupId))).sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+// The uploader, the group owner, or anyone tagged in it can remove a photo.
+export async function deleteGroupPhoto(actor: Actor, photoId: string) {
+  const p = await getDoc<GroupPhoto>(C.groupPhotos, photoId);
+  if (!p) fail("NOT_FOUND");
+  const g = await getDoc<{ owner_id: string }>(C.groups, p!.group_id);
+  if (p!.by !== actor.id && g?.owner_id !== actor.id && !p!.tagged.includes(actor.id) && actor.role !== "admin") fail("FORBIDDEN");
+  await ref(C.groupPhotos, photoId).delete();
+  return p!;
 }
 
 export type { EventDoc };

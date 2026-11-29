@@ -5,7 +5,7 @@ import { C, col, ref, getDoc, list, count, listIn, newId, nowIso, fail, pairId, 
 import { getProfile, isFriend, notify, notifCol, profileMap, profileByUsername, type Actor } from "./users";
 import { genCode } from "@/lib/run-engine";
 import { monthDistance } from "./runs";
-import { ACTIVE_STATUSES, type Appointment, type EventDoc, type Follow, type GroupMember, type GroupRun, type Invite, type NotificationDoc, type Organizer, type Profile, type RaceResult, type Registration, type RunSession, type UserDoc } from "./types";
+import { ACTIVE_STATUSES, type Appointment, type Repeat, type EventDoc, type Follow, type GroupMember, type GroupRun, type Invite, type NotificationDoc, type Organizer, type Profile, type RaceResult, type Registration, type RunSession, type UserDoc } from "./types";
 
 const fmt = (iso: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", ...opts }).format(new Date(iso));
 const dmhm = (iso: string) => fmt(iso, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -166,34 +166,103 @@ export async function myGroups(uid: string) {
 }
 
 // ---------- appointments ----------
-export async function createAppointment(actor: Actor, a: Pick<Appointment, "title" | "start_at" | "target_m" | "location" | "visibility">, invitees: string[]) {
-  const id = newId();
-  await ref(C.appointments, id).set({ ...a, owner_id: actor.id, group_id: null, reminded_24h: false, reminded_30m: false, created_at: nowIso() } satisfies Appointment);
-  const me = await getProfile(actor.id);
-  let sent = 0, failed = 0;
-  for (const u of [...new Set(invitees)]) {
-    if (u === actor.id || !(await isFriend(actor.id, u))) { failed++; continue; }
-    await ref(C.invites, pairId(id, u)).set({ appointment_id: id, user_id: u, owner_id: actor.id, status: "invited", created_at: nowIso() } satisfies Invite);
-    await notify(u, "invite", `${me?.display_name ?? "เพื่อน"} ชวนคุณวิ่ง`, `${a.title} · ${dmhm(a.start_at)}${a.location ? ` · ${a.location}` : ""}`, "/app/calendar", { appointment_id: id });
-    sent++;
+export const REPEAT_LIMIT: Record<Repeat, number> = { daily: 60, weekly: 52, monthly: 24 };
+
+// Start times for a repeating appointment, in Bangkok wall-clock time (no DST in Thailand, so a fixed +7 h is exact).
+// Monthly repeats on the same day of the month, or the month's last day when it is shorter.
+export function occurrenceTimes(startIso: string, repeat: Repeat | null, count: number): string[] {
+  if (!repeat) return [startIso];
+  const n = Math.max(1, Math.min(count, REPEAT_LIMIT[repeat]));
+  const local = new Date(Date.parse(startIso) + 7 * 3600e3);
+  const out: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const d = new Date(local);
+    if (repeat === "daily") d.setUTCDate(local.getUTCDate() + i);
+    else if (repeat === "weekly") d.setUTCDate(local.getUTCDate() + 7 * i);
+    else {
+      const y = local.getUTCFullYear(), m = local.getUTCMonth() + i;
+      const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      d.setUTCFullYear(y, m, Math.min(local.getUTCDate(), last));
+    }
+    out.push(new Date(d.getTime() - 7 * 3600e3).toISOString());
   }
-  return { id, sent, failed };
+  return out;
 }
 
-export async function deleteAppointment(actor: Actor, id: string) {
+const REPEAT_TH: Record<Repeat, string> = { daily: "ทุกวัน", weekly: "ทุกสัปดาห์", monthly: "ทุกเดือน" };
+
+export async function createAppointment(
+  actor: Actor,
+  a: Pick<Appointment, "title" | "start_at" | "target_m" | "location" | "visibility">,
+  invitees: string[],
+  rep: { repeat: Repeat | null; count: number } = { repeat: null, count: 1 },
+) {
+  const times = occurrenceTimes(a.start_at, rep.repeat, rep.count);
+  const seriesId = rep.repeat && times.length > 1 ? newId() : null;
+  const ids: string[] = [];
+  const friends: string[] = [];
+  let failed = 0;
+  for (const u of [...new Set(invitees)]) {
+    if (u === actor.id || !(await isFriend(actor.id, u))) failed++;
+    else friends.push(u);
+  }
+  // Batches of ≤ 400 writes (Firestore limit 500).
+  let batch = db().batch(), ops = 0;
+  const flush = async () => { if (ops) { await batch.commit(); batch = db().batch(); ops = 0; } };
+  for (const [i, t] of times.entries()) {
+    const id = newId();
+    ids.push(id);
+    batch.set(ref(C.appointments, id), {
+      ...a, start_at: t, owner_id: actor.id, group_id: null, reminded_24h: false, reminded_30m: false, created_at: nowIso(),
+      series_id: seriesId, repeat: seriesId ? rep.repeat : null, occurrence: i + 1, occurrences: times.length,
+    } satisfies Appointment);
+    ops++;
+    for (const u of friends) {
+      batch.set(ref(C.invites, pairId(id, u)), { appointment_id: id, user_id: u, owner_id: actor.id, status: "invited", created_at: nowIso() } satisfies Invite);
+      ops++;
+    }
+    if (ops > 400) await flush();
+  }
+  await flush();
+  // One invitation per person for the whole series.
+  const me = await getProfile(actor.id);
+  const when = seriesId ? `${REPEAT_TH[rep.repeat!]} ${times.length} ครั้ง เริ่ม ${dmhm(times[0])}` : dmhm(times[0]);
+  for (const u of friends) {
+    await notify(u, "invite", `${me?.display_name ?? "เพื่อน"} ชวนคุณวิ่ง`, `${a.title} · ${when}${a.location ? ` · ${a.location}` : ""}`, "/app/calendar", { appointment_id: ids[0], series_id: seriesId });
+  }
+  return { id: ids[0], ids, seriesId, sent: friends.length, failed };
+}
+
+// Delete one occurrence, or (scope "series") this and every later occurrence of the series.
+export async function deleteAppointment(actor: Actor, id: string, scope: "one" | "series" = "one") {
   const a = await getDoc<Appointment>(C.appointments, id);
   if (!a || a.owner_id !== actor.id) fail("FORBIDDEN");
-  const inv = await col(C.invites).where("appointment_id", "==", id).get();
-  const batch = db().batch();
-  inv.docs.forEach((d) => batch.delete(d.ref));
-  batch.delete(ref(C.appointments, id));
-  await batch.commit();
+  const targets = scope === "series" && a!.series_id
+    ? (await list<Appointment>(col(C.appointments).where("series_id", "==", a!.series_id))).filter((x) => x.start_at >= a!.start_at && x.owner_id === actor.id).map((x) => x.id)
+    : [id];
+  for (const t of targets) {
+    const inv = await col(C.invites).where("appointment_id", "==", t).get();
+    const batch = db().batch();
+    inv.docs.forEach((d) => batch.delete(d.ref));
+    batch.delete(ref(C.appointments, t));
+    await batch.commit();
+  }
+  return targets.length;
 }
 
-export async function respondInvite(actor: Actor, appointmentId: string, status: "accepted" | "declined") {
+// Answering one occurrence of a series answers it and every later one (people can still change single dates).
+export async function respondInvite(actor: Actor, appointmentId: string, status: "accepted" | "declined", scope: "one" | "series" = "series") {
   const r = ref(C.invites, pairId(appointmentId, actor.id));
   if (!(await r.get()).exists) fail("NOT_FOUND");
   await r.update({ status });
+  const a = await getDoc<Appointment>(C.appointments, appointmentId);
+  if (scope === "series" && a?.series_id) {
+    const later = (await list<Appointment>(col(C.appointments).where("series_id", "==", a.series_id))).filter((x) => x.start_at > a.start_at);
+    for (const x of later) {
+      const ir = ref(C.invites, pairId(x.id, actor.id));
+      if ((await ir.get()).exists) await ir.update({ status });
+    }
+  }
 }
 
 // Appointments the user owns or is invited to, with invite lists.
