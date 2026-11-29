@@ -140,6 +140,8 @@ export type Appointment = {
   visibility: "friends" | "public"; group_id: string | null; reminded_24h: boolean; reminded_30m: boolean; reminded_start?: boolean; created_at: string;
   // Repeating appointments: every occurrence is its own document sharing a series id.
   series_id?: string | null; repeat?: Repeat | null; occurrence?: number; occurrences?: number;
+  // Run schedule details for this day.
+  run_type?: string | null; target_pace?: number | null;
 };
 export type Repeat = "daily" | "weekly" | "monthly";
 export type Invite = { appointment_id: string; user_id: string; owner_id: string; status: "invited" | "accepted" | "declined"; created_at: string };

@@ -98,6 +98,8 @@ export async function createAppointment(_: ApptState, form: FormData): Promise<A
     location: form.get("location") ?? "", visibility: form.get("visibility"),
     repeat: form.get("repeat") ?? "none", count: form.get("count") ?? 1,
   });
+  const runType = String(form.get("run_type") ?? "").slice(0, 20) || null;
+  const tp = Number(form.get("target_pace"));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { actor } = await me("/app/calendar");
   const startIso = bangkokLocalToIso(parsed.data.start);
@@ -108,6 +110,7 @@ export async function createAppointment(_: ApptState, form: FormData): Promise<A
       title: parsed.data.title, start_at: startIso,
       target_m: Number.isFinite(target) && target >= 100 && target <= 200000 ? Math.round(target) : null,
       location: parsed.data.location || null, visibility: parsed.data.visibility,
+      run_type: runType, target_pace: Number.isFinite(tp) && tp >= 150 && tp <= 1800 ? Math.round(tp) : null,
     }, form.getAll("invite").map(String).filter(Boolean), {
       repeat: parsed.data.repeat === "none" ? null : parsed.data.repeat, count: parsed.data.count,
     });
@@ -145,4 +148,32 @@ export async function deleteGroupPhoto(form: FormData) {
   } catch {}
   revalidatePath(`/app/groups/${groupId}`);
   redirect(`/app/groups/${groupId}#photos`);
+}
+
+const planSchema = z.object({
+  title: z.string().trim().min(2, "ตั้งชื่อตารางก่อนบันทึก").max(100),
+  location: z.string().trim().max(160).optional().default(""),
+  visibility: z.enum(["friends", "public"]),
+  kind: z.enum(["daily", "weekly", "monthly"]),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "เลือกวันเริ่ม"),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "เลือกวันสิ้นสุด"),
+  time: z.string().regex(/^\d{2}:\d{2}$/, "เลือกเวลา"),
+  rows: z.array(z.object({ key: z.union([z.string(), z.number()]), run_type: z.string().nullable(), target_m: z.number().nullable(), target_pace: z.number().nullable() })).min(1, "เลือกวันที่จะวิ่งอย่างน้อย 1 วัน").max(62),
+  invite: z.array(z.string()).max(50).default([]),
+});
+
+export async function createRunPlan(_: ApptState, form: FormData): Promise<ApptState> {
+  let raw: unknown;
+  try { raw = JSON.parse(String(form.get("plan") ?? "")); } catch { return { error: "ข้อมูลตารางไม่ถูกต้อง" }; }
+  const p = planSchema.safeParse(raw);
+  if (!p.success) return { error: p.error.issues[0].message };
+  if (p.data.to < p.data.from) return { error: "วันสิ้นสุดต้องไม่ก่อนวันเริ่ม" };
+  const { actor } = await me("/app/calendar");
+  try {
+    const r = await db.createPlan(actor, { ...p.data, location: p.data.location || null }, p.data.invite);
+    revalidatePath("/app/calendar");
+    return { ok: `บันทึกตารางวิ่ง ${r.ids.length} วันแล้ว${r.sent ? ` ส่งคำชวนถึง ${r.sent} คน` : ""}${r.failed ? ` (ชวนไม่สำเร็จ ${r.failed} คน)` : ""}` };
+  } catch (e) {
+    return { error: friendlyError(e) };
+  }
 }

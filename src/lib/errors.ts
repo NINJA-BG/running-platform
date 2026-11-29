@@ -28,6 +28,7 @@ const MESSAGES: Record<string, string> = {
   STRAVA_RATE_LIMIT: "Strava จำกัดจำนวนครั้ง ลองซิงก์ใหม่ในอีก 15 นาที",
   STRAVA_ERROR: "ติดต่อ Strava ไม่สำเร็จ ลองใหม่อีกครั้ง",
   STRAVA_SUBSCRIBE_FAILED: "เปิดซิงก์อัตโนมัติไม่สำเร็จ ตรวจว่า Authorization Callback Domain ใน Strava ตรงกับโดเมนเว็บ",
+  PLAN_EMPTY: "ตารางนี้ยังไม่มีวันวิ่ง เลือกวันที่จะวิ่งในช่วงวันที่ที่กำหนด (และต้องเป็นวันในอนาคต)",
   BAD_FILE: "อ่านไฟล์นี้ไม่ได้ หรือไม่มีข้อมูลตำแหน่ง GPS ใช้ไฟล์ .gpx .tcx หรือ .fit",
   ALREADY_IMPORTED: "ไฟล์นี้นำเข้าไปแล้ว",
   IMPORT_TOO_OLD: "นำเข้าได้เฉพาะการวิ่งภายใน 1 ปี",

@@ -40,3 +40,32 @@ describe("recurring appointments", () => {
     expect(left).toHaveLength(2);
   });
 });
+
+describe("run schedules", () => {
+  it("picks dates by weekday / day of month / date within the range", () => {
+    const rows = (keys: (string | number)[]) => keys.map((key) => ({ key, run_type: "easy", target_m: 5000, target_pace: 420 }));
+    // 1–14 Dec 2026, Mon (1) + Thu (4)
+    const w = dbm.planDates("weekly", "2026-12-01", "2026-12-14", "06:00", rows([1, 4]));
+    expect(w.map((x) => x.start_at)).toEqual(["2026-12-02T23:00:00.000Z", "2026-12-06T23:00:00.000Z", "2026-12-09T23:00:00.000Z", "2026-12-13T23:00:00.000Z"]);
+    // days 15 and 31 from Jan–Mar: Feb has no 31st
+    const m = dbm.planDates("monthly", "2027-01-01", "2027-03-31", "05:30", rows([15, 31]));
+    expect(m).toHaveLength(5);
+    const d = dbm.planDates("daily", "2026-12-01", "2026-12-07", "18:00", rows(["2026-12-03", "2026-12-05", "2026-12-30"]));
+    expect(d.map((x) => x.start_at)).toEqual(["2026-12-03T11:00:00.000Z", "2026-12-05T11:00:00.000Z"]);
+    expect(dbm.planDates("daily", "2026-12-05", "2026-12-01", "06:00", rows(["2026-12-03"]))).toEqual([]);
+  });
+
+  it("creates the schedule with what to run each day", async () => {
+    const from = new Date(Date.now() + 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+    const to = new Date(Date.now() + 15 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+    const r = await dbm.createPlan(owner, { title: "ซ้อม 10K", location: null, visibility: "friends", kind: "weekly", from, to, time: "06:00", rows: [
+      { key: 2, run_type: "tempo", target_m: 6000, target_pace: 345 }, { key: 6, run_type: "long", target_m: 12000, target_pace: 435 },
+    ] }, [friend.id]);
+    expect(r.ids.length).toBeGreaterThanOrEqual(4);
+    const list = await dbm.myAppointments(owner.id, new Date().toISOString(), new Date(Date.now() + 30 * 86400e3).toISOString());
+    const mine = list.filter((a) => a.series_id === r.seriesId);
+    expect(new Set(mine.map((a) => a.run_type))).toEqual(new Set(["tempo", "long"]));
+    expect(mine.find((a) => a.run_type === "long")!.target_pace).toBe(435);
+    await expect(dbm.createPlan(owner, { title: "x", location: null, visibility: "friends", kind: "weekly", from, to: from, time: "06:00", rows: [] }, [])).rejects.toThrow("PLAN_EMPTY");
+  });
+});

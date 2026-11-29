@@ -1,50 +1,146 @@
 "use client";
-import { useActionState, useState } from "react";
-import { createAppointment, type ApptState } from "@/app/actions/social";
+import { useActionState, useMemo, useState } from "react";
+import { createAppointment, createRunPlan, type ApptState } from "@/app/actions/social";
 import { Alert, Field, inputDark } from "@/components/ui";
 import { Submit } from "@/components/submit";
+import { RUN_TYPES } from "@/lib/sports";
 
-export function NewAppointment({ defaultStart, friends, openInitially }: { defaultStart: string; friends: { user_id: string; display_name: string }[]; openInitially: boolean }) {
+type Friend = { user_id: string; display_name: string };
+type Kind = "once" | "daily" | "weekly" | "monthly";
+type Row = { run_type: string | null; km: string; pace: string };
+
+const KINDS: { id: Kind; label: string; hint: string }[] = [
+  { id: "once", label: "นัดครั้งเดียว", hint: "วันเดียว เวลาเดียว" },
+  { id: "daily", label: "ตารางรายวัน", hint: "กำหนดทีละวันในช่วงวันที่" },
+  { id: "weekly", label: "ตารางรายสัปดาห์", hint: "เลือกวันในสัปดาห์ ทำซ้ำทุกสัปดาห์" },
+  { id: "monthly", label: "ตารางรายเดือน", hint: "เลือกวันที่ ทำซ้ำทุกเดือน" },
+];
+const WEEKDAYS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+const WEEKDAYS_FULL = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
+const DEFAULT_PACE: Record<string, string> = { easy: "7:00", long: "7:15", tempo: "5:45", interval: "5:15", recovery: "7:45", race: "5:30" };
+const DEFAULT_KM: Record<string, string> = { easy: "5", long: "12", tempo: "6", interval: "5", recovery: "3", race: "10" };
+
+const paceSec = (v: string) => {
+  const m = /^(\d{1,2}):([0-5]\d)$/.exec(v.trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
+const dayLabel = (d: string) => new Intl.DateTimeFormat("th-TH", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(`${d}T00:00:00Z`));
+
+// One row editor: workout type chips, km, pace.
+function RowEditor({ label, row, onChange, onRemove }: { label: string; row: Row; onChange: (r: Row) => void; onRemove?: () => void }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-ink-2 p-3">
+      <div className="flex items-center justify-between">
+        <span className="font-semibold">{label}</span>
+        {onRemove && <button type="button" onClick={onRemove} className="text-xs text-muted">พัก (ไม่วิ่ง)</button>}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {RUN_TYPES.map((t) => (
+          <button key={t.id} type="button" aria-pressed={row.run_type === t.id}
+            onClick={() => onChange({ run_type: t.id, km: row.km || DEFAULT_KM[t.id], pace: DEFAULT_PACE[t.id] })}
+            className={`min-h-9 rounded-full border px-3 text-[13px] ${row.run_type === t.id ? "border-lime bg-lime text-ink font-semibold" : "border-line-2"}`}>{t.label}</button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex flex-col gap-1 text-xs text-muted">เป้าหมาย (กม.)
+          <input inputMode="decimal" value={row.km} onChange={(e) => onChange({ ...row, km: e.target.value.replace(/[^\d.]/g, "") })} placeholder="5" className={`${inputDark} h-11 text-base`} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted">เพซ /กม. (เช่น 6:30)
+          <input inputMode="numeric" value={row.pace} onChange={(e) => onChange({ ...row, pace: e.target.value.replace(/[^\d:]/g, "").slice(0, 5) })} placeholder="6:30" className={`${inputDark} h-11 text-base ${row.pace && paceSec(row.pace) === null ? "border-[#ff8a8a]" : ""}`} />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+export function NewAppointment({ defaultStart, friends, openInitially }: { defaultStart: string; friends: Friend[]; openInitially: boolean }) {
   const [open, setOpen] = useState(openInitially);
-  const [state, action] = useActionState<ApptState, FormData>(createAppointment, {});
-  const [target, setTarget] = useState("5000");
+  const [kind, setKind] = useState<Kind | null>(null);
+  const [onceState, onceAction] = useActionState<ApptState, FormData>(createAppointment, {});
+  const [planState, planAction] = useActionState<ApptState, FormData>(createRunPlan, {});
+  const today = defaultStart.slice(0, 10);
+  const [title, setTitle] = useState("");
+  const [location, setLocation] = useState("");
   const [vis, setVis] = useState<"friends" | "public">("friends");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [repeat, setRepeat] = useState<"none" | "daily" | "weekly" | "monthly">("none");
-  const [count, setCount] = useState(4);
-  const max = { none: 1, daily: 60, weekly: 52, monthly: 24 }[repeat];
-  const unit = { none: "", daily: "วัน", weekly: "สัปดาห์", monthly: "เดือน" }[repeat];
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className="min-h-12 rounded-full bg-lime font-semibold text-ink">+ นัดวิ่ง</button>;
-  return (
-    <form action={action} className="flex flex-col gap-3.5 rounded-2xl border border-line bg-card p-4">
-      <div className="flex items-center justify-between"><h3 className="font-semibold">นัดวิ่งใหม่</h3><button type="button" onClick={() => setOpen(false)} className="text-sm text-muted">ปิด</button></div>
-      <Field label="ชื่อนัด"><input name="title" required minLength={2} maxLength={100} placeholder="เช่น วิ่งเย็นวันพุธ" className={inputDark} /></Field>
-      <Field label="วันเวลา"><input name="start" type="datetime-local" required defaultValue={defaultStart} className={inputDark} /></Field>
-      <input type="hidden" name="repeat" value={repeat} />
-      <input type="hidden" name="count" value={repeat === "none" ? 1 : Math.min(count, max)} />
-      <fieldset><legend className="mb-2 text-sm font-medium">ทำซ้ำ</legend>
-        <div className="grid grid-cols-4 gap-1 rounded-xl bg-ink-2 p-1">
-          {([["none", "ครั้งเดียว"], ["daily", "รายวัน"], ["weekly", "รายสัปดาห์"], ["monthly", "รายเดือน"]] as const).map(([k, l]) => (
-            <button key={k} type="button" aria-pressed={repeat === k} onClick={() => { setRepeat(k); setCount(k === "daily" ? 7 : k === "weekly" ? 4 : 3); }} className={`h-10 rounded-lg text-[13px] ${repeat === k ? "bg-lime font-semibold text-ink" : "text-muted"}`}>{l}</button>
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(addDays(today, 27));
+  const [time, setTime] = useState("06:00");
+  const [rows, setRows] = useState<Record<string, Row>>({});
+  const [onceRow, setOnceRow] = useState<Row>({ run_type: "easy", km: "5", pace: "7:00" });
+
+  const pickKind = (k: Kind) => {
+    setKind(k);
+    setRows({});
+    setTo(addDays(from, k === "daily" ? 6 : k === "weekly" ? 27 : 89));
+  };
+
+  // Keys for the current kind: each date (daily, max 31), each weekday, each day of month.
+  const dailyDates = useMemo(() => {
+    if (kind !== "daily" || !from || !to || to < from) return [];
+    const out: string[] = [];
+    for (let d = from; d <= to && out.length < 31; d = addDays(d, 1)) out.push(d);
+    return out;
+  }, [kind, from, to]);
+
+  const setRow = (k: string, r: Row | null) => setRows((s) => { const n = { ...s }; if (r) n[k] = r; else delete n[k]; return n; });
+  const toggle = (k: string) => setRow(k, rows[k] ? null : { run_type: "easy", km: "5", pace: "7:00" });
+
+  const count = useMemo(() => {
+    if (!kind || kind === "once" || to < from) return 0;
+    let n = 0;
+    for (let d = from; d <= to && n < 120; d = addDays(d, 1)) {
+      const day = new Date(`${d}T00:00:00Z`);
+      const k = kind === "daily" ? d : kind === "weekly" ? String(day.getUTCDay()) : String(day.getUTCDate());
+      if (rows[k]) n++;
+    }
+    return n;
+  }, [kind, from, to, rows]);
+
+  const badPace = Object.values(rows).some((r) => r.pace && paceSec(r.pace) === null);
+  const payload = JSON.stringify({
+    title, location, visibility: vis, kind, from, to, time, invite: [...picked],
+    rows: Object.entries(rows).map(([key, r]) => ({ key, run_type: r.run_type, target_m: r.km ? Math.round(Number(r.km) * 1000) : null, target_pace: paceSec(r.pace) })),
+  });
+
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="min-h-12 rounded-full bg-lime font-semibold text-ink">+ นัดวิ่ง / ตารางวิ่ง</button>;
+
+  const head = (
+    <div className="flex items-center justify-between">
+      <h3 className="font-semibold">{kind ? KINDS.find((k) => k.id === kind)!.label : "นัดวิ่งแบบไหน"}</h3>
+      <div className="flex gap-3 text-sm text-muted">
+        {kind && <button type="button" onClick={() => setKind(null)}>‹ เปลี่ยนแบบ</button>}
+        <button type="button" onClick={() => { setOpen(false); setKind(null); }}>ปิด</button>
+      </div>
+    </div>
+  );
+
+  // Step 1: choose the kind.
+  if (!kind) {
+    return (
+      <div className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-4">
+        {head}
+        <div className="grid grid-cols-2 gap-2">
+          {KINDS.map((k) => (
+            <button key={k.id} type="button" onClick={() => pickKind(k.id)} className="flex min-h-24 flex-col justify-between rounded-2xl border-[1.5px] border-line-2 p-3.5 text-left active:border-lime">
+              <span className="text-2xl" aria-hidden="true">{k.id === "once" ? "📍" : k.id === "daily" ? "🗓" : k.id === "weekly" ? "🔁" : "📅"}</span>
+              <span><span className="block font-semibold">{k.label}</span><span className="text-xs text-muted">{k.hint}</span></span>
+            </button>
           ))}
         </div>
-        {repeat !== "none" && (
-          <div className="mt-2.5 flex items-center gap-3">
-            <span className="text-sm text-soft">จำนวน</span>
-            <button type="button" aria-label="ลด" onClick={() => setCount((c) => Math.max(2, c - 1))} className="flex size-10 items-center justify-center rounded-full border border-line-2 text-lg">−</button>
-            <span className="min-w-16 text-center font-display text-xl font-semibold">{count}</span>
-            <button type="button" aria-label="เพิ่ม" onClick={() => setCount((c) => Math.min(max, c + 1))} className="flex size-10 items-center justify-center rounded-full border border-line-2 text-lg">+</button>
-            <span className="text-sm text-soft">ครั้ง ({count} {unit})</span>
-          </div>
-        )}
-        {repeat === "weekly" && <p className="mt-1.5 text-xs text-muted">นัดวันเดียวกันของทุกสัปดาห์ ตามวันที่เลือกด้านบน</p>}
-        {repeat === "monthly" && <p className="mt-1.5 text-xs text-muted">นัดวันที่เดียวกันของทุกเดือน (เดือนที่สั้นกว่าจะเป็นวันสุดท้ายของเดือน)</p>}
-      </fieldset>
-      <Field label="สถานที่ (ไม่บังคับ)"><input name="location" maxLength={160} className={inputDark} /></Field>
-      <input type="hidden" name="target" value={target} />
-      <fieldset><legend className="mb-2 text-sm font-medium">ระยะ</legend>
-        <div className="flex flex-wrap gap-2">{([["5000", "5 กม."], ["10000", "10 กม."], ["21100", "21.1 กม."], ["", "ไม่กำหนด"]] as const).map(([v, l]) => <button key={l} type="button" aria-pressed={target === v} onClick={() => setTarget(v)} className={`min-h-10 rounded-full border-[1.5px] px-3.5 text-sm font-semibold ${target === v ? "border-lime bg-lime-soft text-lime" : "border-line-2"}`}>{l}</button>)}</div>
-      </fieldset>
+      </div>
+    );
+  }
+
+  const common = (
+    <>
+      <Field label={kind === "once" ? "ชื่อนัด" : "ชื่อตาราง"}><input name="title" value={title} onChange={(e) => setTitle(e.target.value)} required minLength={2} maxLength={100} placeholder={kind === "once" ? "เช่น วิ่งเย็นวันพุธ" : "เช่น ซ้อมมินิมาราธอน ธ.ค."} className={inputDark} /></Field>
+      <Field label="สถานที่ (ไม่บังคับ)"><input name="location" value={location} onChange={(e) => setLocation(e.target.value)} maxLength={160} className={inputDark} /></Field>
+    </>
+  );
+  const social = (
+    <>
       <fieldset><legend className="mb-2 text-sm font-medium">ชวนเพื่อน (เฉพาะคนที่ติดตามกันทั้งสองฝ่าย)</legend>
         {friends.length === 0 ? <p className="text-xs text-muted">ยังไม่มีเพื่อนที่ติดตามกันทั้งสองฝ่าย</p> : (
           <div className="flex flex-wrap gap-2">{friends.map((f) => {
@@ -59,13 +155,96 @@ export function NewAppointment({ defaultStart, friends, openInitially }: { defau
         )}
       </fieldset>
       <input type="hidden" name="visibility" value={vis} />
-      <fieldset><legend className="mb-2 text-sm font-medium">ใครเห็นนัดนี้</legend>
+      <fieldset><legend className="mb-2 text-sm font-medium">ใครเห็น</legend>
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-ink-2 p-1">{([["friends", "เฉพาะเพื่อน"], ["public", "สาธารณะ"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={vis === k} onClick={() => setVis(k)} className={`h-10 rounded-lg text-[13px] ${vis === k ? "bg-lime font-semibold text-ink" : "text-muted"}`}>{l}</button>)}</div>
-        <p className="mt-1.5 text-xs text-muted">{vis === "public" ? "ขึ้นในหน้าเว็บของคุณ ใครมีลิงก์ก็เห็น" : "เห็นเฉพาะเพื่อนที่ติดตามกันทั้งสองฝ่าย"}</p>
       </fieldset>
-      {state.error && <Alert tone="bad">{state.error}</Alert>}
-      {state.ok && <Alert tone="ok">{state.ok}</Alert>}
-      <Submit className="min-h-13 font-display text-lg">{repeat === "none" ? "บันทึกนัดและส่งคำชวน" : `บันทึก ${count} นัดและส่งคำชวน`}</Submit>
+    </>
+  );
+
+  // Single appointment.
+  if (kind === "once") {
+    return (
+      <form action={onceAction} className="flex flex-col gap-3.5 rounded-2xl border border-line bg-card p-4">
+        {head}
+        {common}
+        <Field label="วันเวลา"><input name="start" type="datetime-local" required defaultValue={defaultStart} className={inputDark} /></Field>
+        <input type="hidden" name="target" value={onceRow.km ? Math.round(Number(onceRow.km) * 1000) : ""} />
+        <input type="hidden" name="run_type" value={onceRow.run_type ?? ""} />
+        <input type="hidden" name="target_pace" value={paceSec(onceRow.pace) ?? ""} />
+        <RowEditor label="วิ่งอะไร" row={onceRow} onChange={setOnceRow} />
+        {social}
+        {onceState.error && <Alert tone="bad">{onceState.error}</Alert>}
+        {onceState.ok && <Alert tone="ok">{onceState.ok}</Alert>}
+        <Submit className="min-h-13 font-display text-lg">บันทึกนัดและส่งคำชวน</Submit>
+      </form>
+    );
+  }
+
+  // Schedule: date range + which days + what to run each day.
+  return (
+    <form action={planAction} className="flex flex-col gap-3.5 rounded-2xl border border-line bg-card p-4">
+      {head}
+      <input type="hidden" name="plan" value={payload} />
+      {common}
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="ตั้งแต่"><input type="date" value={from} min={today} onChange={(e) => setFrom(e.target.value)} className={inputDark} /></Field>
+        <Field label="ถึง"><input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className={inputDark} /></Field>
+      </div>
+      <Field label="เวลาวิ่ง"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={inputDark} /></Field>
+
+      {kind === "weekly" && (
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium">วิ่งวันไหนบ้าง (ทุกสัปดาห์)</legend>
+          <div className="grid grid-cols-7 gap-1.5">
+            {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+              <button key={d} type="button" aria-pressed={Boolean(rows[String(d)])} onClick={() => toggle(String(d))} className={`h-11 rounded-xl text-sm font-semibold ${rows[String(d)] ? "bg-lime text-ink" : "border border-line-2 text-soft"}`}>{WEEKDAYS[d]}</button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {kind === "monthly" && (
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium">วิ่งวันที่เท่าไหร่ (ทุกเดือน)</legend>
+          <div className="grid grid-cols-7 gap-1.5">
+            {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+              <button key={d} type="button" aria-pressed={Boolean(rows[String(d)])} onClick={() => toggle(String(d))} className={`h-10 rounded-lg text-sm ${rows[String(d)] ? "bg-lime font-semibold text-ink" : "border border-line-2 text-soft"}`}>{d}</button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-muted">เดือนที่ไม่มีวันนั้น (เช่น 31) จะข้ามไป</p>
+        </fieldset>
+      )}
+      {kind === "daily" && (
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium">แต่ละวันวิ่งอะไร {dailyDates.length >= 31 && <span className="text-xs font-normal text-muted">(สูงสุด 31 วัน)</span>}</legend>
+          <div className="flex flex-col gap-2">
+            {dailyDates.map((d) => rows[d] ? (
+              <RowEditor key={d} label={dayLabel(d)} row={rows[d]} onChange={(r) => setRow(d, r)} onRemove={() => setRow(d, null)} />
+            ) : (
+              <button key={d} type="button" onClick={() => toggle(d)} className="flex min-h-11 items-center justify-between rounded-xl border border-dashed border-line-2 px-3 text-sm text-muted">
+                <span>{dayLabel(d)} · พัก</span><span className="text-lime">+ วิ่งวันนี้</span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      {kind !== "daily" && Object.keys(rows).length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium">แต่ละวันวิ่งอะไร</p>
+          {Object.keys(rows).sort((a, b) => (kind === "weekly" ? ((Number(a) + 6) % 7) - ((Number(b) + 6) % 7) : Number(a) - Number(b))).map((k) => (
+            <RowEditor key={k} label={kind === "weekly" ? `ทุกวัน${WEEKDAYS_FULL[Number(k)]}` : `ทุกวันที่ ${k}`} row={rows[k]} onChange={(r) => setRow(k, r)} onRemove={() => setRow(k, null)} />
+          ))}
+        </div>
+      )}
+
+      {social}
+      <p className="rounded-xl bg-ink-2 px-3 py-2.5 text-sm">
+        {count ? <>รวม <b className="text-lime">{count}</b> วันวิ่ง ระหว่าง {dayLabel(from)} – {dayLabel(to)}{count >= 120 ? " (สูงสุด 120 วัน)" : ""}</> : "ยังไม่ได้เลือกวันวิ่ง"}
+      </p>
+      {badPace && <Alert tone="bad">เพซต้องเป็นรูปแบบ นาที:วินาที เช่น 6:30</Alert>}
+      {planState.error && <Alert tone="bad">{planState.error}</Alert>}
+      {planState.ok && <Alert tone="ok">{planState.ok}</Alert>}
+      <Submit className="min-h-13 font-display text-lg" disabled={!count || badPace || title.trim().length < 2}>{count ? `บันทึกตารางวิ่ง ${count} วัน` : "เลือกวันวิ่งก่อน"}</Submit>
     </form>
   );
 }

@@ -1,13 +1,15 @@
+import { workoutLabel } from "@/lib/sports";
 import { kickScheduler } from "@/lib/scheduler";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { followLists, myAppointments, myGroups, myRegistrations } from "@/lib/db";
 import { PageHead } from "@/components/page-head";
-import { bangkokDateKey, km, thTime } from "@/lib/format";
+import { bangkokDateKey, km, pace, thTime } from "@/lib/format";
 import { NewAppointment } from "./new-appointment";
 import { respondInvite, deleteAppointment } from "@/app/actions/social";
 import { ConfirmButton } from "@/components/confirm-button";
 
+const plan = (a: { run_type?: string | null }) => (a.run_type ? workoutLabel("run", a.run_type) ?? "นัดวิ่ง" : "นัดวิ่ง");
 const REPEAT_LABEL: Record<string, string> = { daily: "ทุกวัน", weekly: "ทุกสัปดาห์", monthly: "ทุกเดือน" };
 
 export const metadata = { title: "ปฏิทินนัดวิ่ง" };
@@ -35,10 +37,10 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
     if (a.owner_id === user.id) {
       const inv = a.invites;
       items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", ownId: a.id, series: a.series_id ? `${REPEAT_LABEL[a.repeat ?? "weekly"]} · ครั้งที่ ${a.occurrence}/${a.occurrences}` : null,
-        meta: `นัดวิ่ง${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.location ? ` · ${a.location}` : ""} · ${a.visibility === "public" ? "สาธารณะ" : "เฉพาะเพื่อน"}${inv.length ? ` · ชวน ${inv.length} คน (ตอบรับ ${inv.filter((i) => i.status === "accepted").length})` : ""}` });
+        meta: `${plan(a)}${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.target_pace ? ` · เพซ ${pace(a.target_pace)}` : ""}${a.location ? ` · ${a.location}` : ""} · ${a.visibility === "public" ? "สาธารณะ" : "เฉพาะเพื่อน"}${inv.length ? ` · ชวน ${inv.length} คน (ตอบรับ ${inv.filter((i) => i.status === "accepted").length})` : ""}` });
     } else if (a.my_invite) {
       items.push({ key: bangkokDateKey(a.start_at), time: thTime(a.start_at), title: a.title, kind: "appt", inviteId: a.id, inviteStatus: a.my_invite.status, series: a.series_id ? `${REPEAT_LABEL[a.repeat ?? "weekly"]} · ครั้งที่ ${a.occurrence}/${a.occurrences}` : null,
-        meta: `${a.owner?.display_name ?? "เพื่อน"}ชวน${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.location ? ` · ${a.location}` : ""}` });
+        meta: `${a.owner?.display_name ?? "เพื่อน"}ชวน · ${plan(a)}${a.target_m ? ` · ${km(a.target_m, 1)} กม.` : ""}${a.target_pace ? ` · เพซ ${pace(a.target_pace)}` : ""}${a.location ? ` · ${a.location}` : ""}` });
     }
   }
   for (const r of regsAll.filter((x) => x.status === "registered" && x.event.end_at >= from && x.event.start_at < to)) {

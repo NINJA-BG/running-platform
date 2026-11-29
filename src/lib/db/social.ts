@@ -193,7 +193,7 @@ const REPEAT_TH: Record<Repeat, string> = { daily: "ทุกวัน", weekly:
 
 export async function createAppointment(
   actor: Actor,
-  a: Pick<Appointment, "title" | "start_at" | "target_m" | "location" | "visibility">,
+  a: Pick<Appointment, "title" | "start_at" | "target_m" | "location" | "visibility"> & { run_type?: string | null; target_pace?: number | null },
   invitees: string[],
   rep: { repeat: Repeat | null; count: number } = { repeat: null, count: 1 },
 ) {
@@ -231,6 +231,75 @@ export async function createAppointment(
     await notify(u, "invite", `${me?.display_name ?? "เพื่อน"} ชวนคุณวิ่ง`, `${a.title} · ${when}${a.location ? ` · ${a.location}` : ""}`, "/app/calendar", { appointment_id: ids[0], series_id: seriesId });
   }
   return { id: ids[0], ids, seriesId, sent: friends.length, failed };
+}
+
+// ---------- run schedules ----------
+// A schedule is a set of appointments over a date range. "daily" sets each date, "weekly" sets
+// weekdays (0 = Sunday … 6 = Saturday), "monthly" sets days of the month (1–31; months that are
+// shorter skip that day). Each row carries what to run: workout type, distance and target pace.
+export type PlanRow = { key: string | number; run_type: string | null; target_m: number | null; target_pace: number | null };
+export const PLAN_MAX = 120;
+
+export function planDates(kind: Repeat, fromDate: string, toDate: string, time: string, rows: PlanRow[]) {
+  const [h, mi] = time.split(":").map(Number);
+  const start = Date.parse(`${fromDate}T00:00:00Z`), end = Date.parse(`${toDate}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return [];
+  const out: { start_at: string; row: PlanRow }[] = [];
+  for (let d = start; d <= end && out.length < PLAN_MAX; d += 86400e3) {
+    const day = new Date(d);
+    const key = kind === "daily" ? day.toISOString().slice(0, 10) : kind === "weekly" ? day.getUTCDay() : day.getUTCDate();
+    const row = rows.find((r) => String(r.key) === String(key));
+    if (!row) continue;
+    // Bangkok wall time → UTC.
+    out.push({ start_at: new Date(d + ((h || 0) * 60 + (mi || 0)) * 60e3 - 7 * 3600e3).toISOString(), row });
+  }
+  return out;
+}
+
+export async function createPlan(
+  actor: Actor,
+  p: { title: string; location: string | null; visibility: "friends" | "public"; kind: Repeat; from: string; to: string; time: string; rows: PlanRow[] },
+  invitees: string[],
+) {
+  const rows = p.rows.slice(0, 62).map((r) => ({
+    key: r.key,
+    run_type: r.run_type ? String(r.run_type).slice(0, 20) : null,
+    target_m: Number.isFinite(Number(r.target_m)) && Number(r.target_m) >= 100 && Number(r.target_m) <= 200000 ? Math.round(Number(r.target_m)) : null,
+    target_pace: Number.isFinite(Number(r.target_pace)) && Number(r.target_pace) >= 150 && Number(r.target_pace) <= 1800 ? Math.round(Number(r.target_pace)) : null,
+  }));
+  const dates = planDates(p.kind, p.from, p.to, p.time, rows).filter((d) => Date.parse(d.start_at) > Date.now() - 3600e3);
+  if (!dates.length) fail("PLAN_EMPTY");
+  const friends: string[] = [];
+  let failed = 0;
+  for (const u of [...new Set(invitees)]) {
+    if (u === actor.id || !(await isFriend(actor.id, u))) failed++;
+    else friends.push(u);
+  }
+  const seriesId = newId();
+  const ids: string[] = [];
+  let batch = db().batch(), ops = 0;
+  for (const [i, d] of dates.entries()) {
+    const id = newId();
+    ids.push(id);
+    batch.set(ref(C.appointments, id), {
+      title: p.title, location: p.location, visibility: p.visibility, start_at: d.start_at, target_m: d.row.target_m,
+      run_type: d.row.run_type, target_pace: d.row.target_pace,
+      owner_id: actor.id, group_id: null, reminded_24h: false, reminded_30m: false, created_at: nowIso(),
+      series_id: seriesId, repeat: p.kind, occurrence: i + 1, occurrences: dates.length,
+    } satisfies Appointment);
+    ops++;
+    for (const u of friends) {
+      batch.set(ref(C.invites, pairId(id, u)), { appointment_id: id, user_id: u, owner_id: actor.id, status: "invited", created_at: nowIso() } satisfies Invite);
+      ops++;
+    }
+    if (ops > 400) { await batch.commit(); batch = db().batch(); ops = 0; }
+  }
+  if (ops) await batch.commit();
+  const me = await getProfile(actor.id);
+  for (const u of friends) {
+    await notify(u, "invite", `${me?.display_name ?? "เพื่อน"} ชวนคุณเข้าตารางวิ่ง`, `${p.title} · ${dates.length} วัน · ${dmhm(dates[0].start_at)} – ${dmhm(dates[dates.length - 1].start_at)}`, "/app/calendar", { appointment_id: ids[0], series_id: seriesId });
+  }
+  return { ids, seriesId, sent: friends.length, failed };
 }
 
 // Delete one occurrence, or (scope "series") this and every later occurrence of the series.
