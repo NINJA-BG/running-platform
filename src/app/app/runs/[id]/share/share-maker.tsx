@@ -2,11 +2,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { duration, km, pace, thDate } from "@/lib/format";
 import type { LngLat } from "@/components/route-map";
+import { MAP_CREDIT, fitMap, tileUrl, type MapTone } from "@/lib/map-tiles";
 
 type Run = { title: string; startedAt: string; distanceM: number; seconds: number; route: LngLat[] };
 type Group = { name: string; members: { name: string; distance_m: number; seconds: number }[] };
 type Bg = "clear" | "dark" | "lime";
-type Layout = "sticker" | "card" | "minimal";
+type Layout = "sticker" | "card";
+type Mode = "map" | "route" | "stats";
 type Lang = "en" | "th";
 
 const WING_PATH = "M92 140H152L190 278L224 172H272L306 278L344 140H404L340 362H284L248 248L212 362H156Z";
@@ -26,9 +28,26 @@ const THEMES: Record<Bg, { card: string | null; ink: string; hero: string; sub: 
 };
 
 const W = 1080, H = 1920;
-// "มินิมอล" style: 4:3, near-monochrome, lots of empty space, one muted green accent.
-const MW = 1440, MH = 1080;
-const MONO = { light: "#DBDFE2", mid: "#C5CACE", black: "#030404", charcoal: "#38423A", green: "#6B987C" };
+const MAP_BOX = { cx: W / 2, cy: 760, w: 860, h: 1000 };
+
+// Draws the map tiles behind a run once, so redraws (toggles) don't refetch.
+async function loadMap(route: LngLat[], tone: MapTone): Promise<HTMLCanvasElement | null> {
+  const fit = fitMap(route, { width: W, height: H }, MAP_BOX);
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = tone === "dark" ? "#1b1d1c" : "#eceae4";
+  ctx.fillRect(0, 0, W, H);
+  const got = await Promise.all(fit.tiles.map((t) => new Promise<boolean>((res) => {
+    const im = new Image();
+    im.crossOrigin = "anonymous";
+    im.onload = () => { ctx.drawImage(im, t.dx, t.dy, 512, 512); res(true); };
+    im.onerror = () => res(false);
+    im.src = tileUrl(tone, fit.z, t.x, t.y);
+  })));
+  if (!got.some(Boolean)) return null;
+  return c;
+}
 
 export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group | null; profileUrl: string | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -39,8 +58,19 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
   const [show, setShow] = useState({ route: true, pace: true, caption: false });
   const [msg, setMsg] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
-  const minimal = layout === "minimal" && src === "me";
+  const hasRoute = run.route.length > 1;
+  const [mode, setMode] = useState<Mode>(hasRoute ? "map" : "stats");
+  const [tone, setTone] = useState<MapTone>("dark");
+  const [maps, setMaps] = useState<Partial<Record<MapTone, HTMLCanvasElement | "failed">>>({});
+  const onMap = src === "me" && mode === "map" && hasRoute;
+  const mapImg = maps[tone];
+
+  useEffect(() => {
+    if (!onMap || maps[tone]) return;
+    let live = true;
+    loadMap(run.route, tone).then((m) => { if (live) setMaps((x) => ({ ...x, [tone]: m ?? "failed" })); });
+    return () => { live = false; };
+  }, [onMap, tone, maps, run.route]);
 
   useEffect(() => {
     Promise.all([document.fonts.load("italic 800 80px Kanit"), document.fonts.load("600 60px Kanit"), document.fonts.load("500 40px 'IBM Plex Sans Thai'")])
@@ -51,16 +81,11 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
     const c = canvas.current;
     if (!c) return;
     const ctx = c.getContext("2d")!;
-    if (minimal) {
-      c.width = MW; c.height = MH;
-      drawMinimal(ctx, run, photo, lang, show);
-      return;
-    }
     if (c.width !== W) { c.width = W; c.height = H; }
-    const t = THEMES[bg];
+    const t = onMap ? { ...THEMES.dark, card: null, ink: "#ffffff", sub: "#dfe5e1" } : THEMES[bg];
     ctx.clearRect(0, 0, W, H);
     if (t.card) { ctx.fillStyle = t.card; ctx.fillRect(0, 0, W, H); }
-    const shadow = bg === "clear";
+    const shadow = bg === "clear" || onMap;
     const text = (s: string, x: number, y: number, font: string, color: string) => {
       ctx.font = font;
       ctx.fillStyle = color;
@@ -89,33 +114,12 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       ctx.shadowBlur = 0;
     };
 
-    if (layout === "sticker" && src === "me") {
-      // Centered stack like a story sticker: label / big value ×3, route shape, logo.
-      const L = lang === "en"
-        ? { d: "Distance", p: "Pace", t: "Time", km: "km", pk: "/km" }
-        : { d: "ระยะทาง", p: "เพซเฉลี่ย", t: "เวลา", km: "กม.", pk: "/กม." };
-      const rows: [string, string][] = [[L.d, `${km(run.distanceM)} ${L.km}`]];
-      if (show.pace) rows.push([L.p, `${pace(run.seconds / Math.max(run.distanceM / 1000, 0.001))} ${L.pk}`]);
-      rows.push([L.t, hms(run.seconds, lang)]);
-      const hasRoute = show.route && run.route.length > 1;
-      const ROW = 230, ROUTE = 520, GAP = 70, LOGO = 110, CAP = show.caption ? 70 : 0;
-      const total = rows.length * ROW + (hasRoute ? GAP + ROUTE : 0) + GAP + LOGO + CAP;
-      let y = Math.max(140, (H - total) / 2);
-      const cx = W / 2;
-      ctx.textAlign = "center";
-      const labelFont = lang === "en" ? "600 46px Kanit, sans-serif" : "600 44px 'IBM Plex Sans Thai', sans-serif";
-      for (const [label, value] of rows) {
-        text(label, cx, y + 50, labelFont, t.ink);
-        text(value, cx, y + 175, "700 128px Kanit, sans-serif", bg === "clear" ? t.ink : t.hero);
-        y += ROW;
-      }
-      if (hasRoute) {
-        y += GAP;
-        drawRoute(cx, y + ROUTE / 2, 560, ROUTE, 16);
-        y += ROUTE;
-      }
-      y += GAP;
-      // Logo: Wing mark + wordmark, centered.
+    const L = lang === "en"
+      ? { d: "Distance", p: "Pace", t: "Time", km: "km", pk: "/km" }
+      : { d: "ระยะทาง", p: "เพซเฉลี่ย", t: "เวลา", km: "กม.", pk: "/กม." };
+    const labelFont = lang === "en" ? "600 46px Kanit, sans-serif" : "600 44px 'IBM Plex Sans Thai', sans-serif";
+    const paceStr = `${pace(run.seconds / Math.max(run.distanceM / 1000, 0.001))} ${L.pk}`;
+    const drawLogo = (cx: number, y: number, color: string, ink: string) => {
       const markH = 74, markScale = markH / 270, markW = 440 * markScale;
       ctx.font = "italic 800 92px Kanit, sans-serif";
       const wordW = ctx.measureText("Wing").width;
@@ -124,17 +128,85 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       if (shadow) { ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 18; }
       ctx.translate(lx, y + 8);
       ctx.scale(markScale, markScale);
-      ctx.translate(-40, -120);
-      ctx.translate(30, 8);
+      ctx.translate(-10, -112);
       ctx.transform(1, 0, Math.tan((-11 * Math.PI) / 180), 1, 0, 0);
       ctx.translate(6, 0);
-      ctx.fillStyle = t.hero;
+      ctx.fillStyle = color;
       const mark = new Path2D(WING_PATH);
       mark.rect(372, 310, 52, 52);
       ctx.fill(mark);
       ctx.restore();
       ctx.textAlign = "left";
-      text("Wing", lx + markW + gap, y + 82, "italic 800 92px Kanit, sans-serif", t.ink);
+      text("Wing", lx + markW + gap, y + 82, "italic 800 92px Kanit, sans-serif", ink);
+    };
+    const caption = () => { const cap = `${run.title} · ${thDate(run.startedAt)}`; return cap.length > 42 ? cap.slice(0, 41) + "…" : cap; };
+
+    if (onMap) {
+      // Full-bleed map with the route on it; numbers sit on a dark fade at the bottom.
+      if (mapImg && mapImg !== "failed") ctx.drawImage(mapImg, 0, 0);
+      else { ctx.fillStyle = "#1b1d1c"; ctx.fillRect(0, 0, W, H); }
+      const fit = fitMap(run.route, { width: W, height: H }, MAP_BOX);
+      const pts = run.route.map(fit.project);
+      const line = (color: string, width: number) => {
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.stroke();
+      };
+      line("rgba(0,0,0,.55)", 24);
+      line("#c6f432", 13);
+      const dot = ([x, y]: [number, number], fill: string) => { ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = "#fff"; ctx.stroke(); };
+      dot(pts[0], "#2fbf71");
+      dot(pts[pts.length - 1], "#ef4444");
+      const g = ctx.createLinearGradient(0, H * 0.58, 0, H);
+      g.addColorStop(0, "rgba(5,7,6,0)"); g.addColorStop(0.35, "rgba(5,7,6,.78)"); g.addColorStop(1, "rgba(5,7,6,.94)");
+      ctx.fillStyle = g; ctx.fillRect(0, H * 0.58, W, H * 0.42);
+      const cols: [string, string][] = [[L.d, `${km(run.distanceM)} ${L.km}`]];
+      if (show.pace) cols.push([L.p, paceStr]);
+      cols.push([L.t, duration(run.seconds)]);
+      const cw = (W - 120) / cols.length;
+      ctx.textAlign = "center";
+      let y = H - 430;
+      if (show.caption) { text(caption(), W / 2, y - 40, "500 40px 'IBM Plex Sans Thai', sans-serif", "#ffffff"); y += 20; }
+      cols.forEach(([l, v], i) => {
+        const x = 60 + cw * i + cw / 2;
+        text(l, x, y + 50, labelFont, "#dfe5e1");
+        text(v, x, y + 150, `700 ${cols.length > 2 ? 76 : 96}px Kanit, sans-serif`, i === 0 ? "#c6f432" : "#ffffff");
+      });
+      drawLogo(W / 2, H - 200, "#c6f432", "#ffffff");
+      ctx.textAlign = "right";
+      if (mapImg && mapImg !== "failed") text(MAP_CREDIT, W - 36, H - 30, "500 22px sans-serif", "rgba(255,255,255,.7)");
+      ctx.textAlign = "left";
+      return;
+    }
+
+    if (src === "me" && mode === "route") {
+      // Only the route shape, big and centred, plus the logo.
+      const RB = show.caption ? 1180 : 1260;
+      drawRoute(W / 2, 140 + RB / 2 + 60, 860, RB, 20);
+      let y = 140 + RB + 160;
+      if (show.caption) { ctx.textAlign = "center"; text(caption(), W / 2, y, "500 40px 'IBM Plex Sans Thai', sans-serif", t.sub); y += 50; }
+      drawLogo(W / 2, y, t.hero, t.ink);
+      return;
+    }
+
+    if (layout === "sticker" && src === "me") {
+      // Centered stack like a story sticker: label / big value ×3, route shape, logo.
+      // Stats only, centred like a story sticker.
+      const rows: [string, string][] = [[L.d, `${km(run.distanceM)} ${L.km}`]];
+      if (show.pace) rows.push([L.p, paceStr]);
+      rows.push([L.t, hms(run.seconds, lang)]);
+      const ROW = 230, GAP = 70, LOGO = 110, CAP = show.caption ? 70 : 0;
+      const total = rows.length * ROW + GAP + LOGO + CAP;
+      let y = Math.max(140, (H - total) / 2);
+      const cx = W / 2;
+      ctx.textAlign = "center";
+      for (const [label, value] of rows) {
+        text(label, cx, y + 50, labelFont, t.ink);
+        text(value, cx, y + 175, "700 128px Kanit, sans-serif", bg === "clear" ? t.ink : t.hero);
+        y += ROW;
+      }
+      y += GAP;
+      drawLogo(cx, y, t.hero, t.ink);
       if (show.caption) {
         ctx.textAlign = "center";
         const cap = `${run.title} · ${thDate(run.startedAt)}`;
@@ -182,11 +254,11 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       text("ระยะทาง", x0, y - 250, "600 34px 'IBM Plex Sans Thai', sans-serif", t.sub);
       y -= 330;
     }
-    if (show.route && run.route.length > 1) {
+    if (src === "group" && show.route && run.route.length > 1) {
       const bh = Math.min(560, y - 200);
       drawRoute(x0 + 310, y - 40 - bh / 2, 620, bh, 14);
     }
-  }, [bg, src, show, run, group, layout, lang, minimal, photo]);
+  }, [bg, src, show, run, group, layout, lang, onMap, mapImg, mode]);
 
   useEffect(() => { if (ready) draw(); }, [ready, draw]);
 
@@ -205,7 +277,7 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
     a.download = fileName;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-    setMsg(minimal ? `บันทึก ${fileName} แล้ว · 1440×1080 มินิมอล` : `บันทึก ${fileName} แล้ว · 1080×1920 ${bg === "clear" ? "พื้นหลังโปร่งใส" : THEMES[bg].label}`);
+    setMsg(onMap ? `บันทึก ${fileName} แล้ว · 1080×1920 แผนที่ + ข้อมูล` : `บันทึก ${fileName} แล้ว · 1080×1920 ${bg === "clear" ? "พื้นหลังโปร่งใส" : THEMES[bg].label}`);
   }
 
   async function share() {
@@ -238,19 +310,27 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
           ))}
         </div>
       )}
-      <div className={`mx-auto overflow-hidden rounded-2xl border border-line ${minimal ? "w-full max-w-[360px]" : "w-[234px]"} ${bg === "clear" && !minimal ? "checker" : ""}`}>
-        <canvas ref={canvas} width={W} height={H} className={minimal ? "block aspect-[4/3] w-full" : "block h-[416px] w-[234px]"} role="img" aria-label="ตัวอย่างภาพที่จะบันทึก" />
-      </div>
-      <p className="text-center text-xs text-muted">{minimal ? "4:3 โทนเทาเกือบขาวดำ เว้นที่ว่างเยอะ เน้นเส้นทางตรงกลาง" : THEMES[bg].note}</p>
       {src === "me" && (
+        <div role="group" aria-label="แชร์แบบไหน" className="grid grid-cols-3 gap-1 rounded-xl bg-card p-1">
+          {([["map", "แผนที่ + ข้อมูล"], ["route", "เส้นทางอย่างเดียว"], ["stats", "ข้อมูลอย่างเดียว"]] as const).map(([k, l]) => (
+            <button key={k} type="button" disabled={k !== "stats" && !hasRoute} aria-pressed={mode === k} onClick={() => setMode(k)} className={`min-h-11 rounded-lg px-1 text-[12.5px] leading-tight disabled:opacity-40 ${mode === k ? "bg-lime font-semibold text-ink" : "text-muted"}`}>{l}</button>
+          ))}
+        </div>
+      )}
+      <div className={`relative mx-auto w-[234px] overflow-hidden rounded-2xl border border-line ${bg === "clear" && !onMap ? "checker" : ""}`}>
+        <canvas ref={canvas} width={W} height={H} className="block h-[416px] w-[234px]" role="img" aria-label="ตัวอย่างภาพที่จะบันทึก" />
+        {onMap && !mapImg && <span className="absolute inset-0 flex items-center justify-center bg-ink/60 text-sm">กำลังโหลดแผนที่…</span>}
+      </div>
+      <p className="text-center text-xs text-muted">{onMap ? (mapImg === "failed" ? "โหลดแผนที่ไม่ได้ตอนนี้ ภาพจะมีแค่เส้นทางบนพื้นเข้ม" : "แผนที่จริงจาก OpenStreetMap พร้อมเส้นทางและข้อมูล") : !hasRoute && src === "me" ? "กิจกรรมนี้ไม่มีเส้นทาง GPS จึงแชร์ได้เฉพาะข้อมูล" : THEMES[bg].note}</p>
+      {src === "me" && mode === "stats" && (
         <fieldset>
-          <legend className="mb-2 text-[13px] font-semibold">รูปแบบ</legend>
+          <legend className="mb-2 text-[13px] font-semibold">จัดวาง</legend>
           <div className="grid grid-cols-2 gap-2">
-            {([["sticker", "สติกเกอร์กลางภาพ"], ["card", "ตัวเลขใหญ่ชิดซ้าย"], ["minimal", "มินิมอล 4:3"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={layout === k} onClick={() => setLayout(k)} className={`${chip(layout === k)} ${k === "minimal" ? "col-span-2" : ""}`}>{l}</button>)}
+            {([["sticker", "กลางภาพ"], ["card", "ตัวเลขใหญ่ชิดซ้าย"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={layout === k} onClick={() => setLayout(k)} className={chip(layout === k)}>{l}</button>)}
           </div>
         </fieldset>
       )}
-      {src === "me" && (layout === "sticker" || layout === "minimal") && (
+      {src === "me" && mode !== "route" && !(mode === "stats" && layout === "card") && (
         <fieldset>
           <legend className="mb-2 text-[13px] font-semibold">ภาษาบนภาพ</legend>
           <div className="grid grid-cols-2 gap-2">
@@ -258,22 +338,12 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
           </div>
         </fieldset>
       )}
-      {minimal ? (
+      {onMap ? (
         <fieldset>
-          <legend className="mb-2 text-[13px] font-semibold">รูปพื้นหลัง (ไม่ใส่ก็ได้)</legend>
+          <legend className="mb-2 text-[13px] font-semibold">สีแผนที่</legend>
           <div className="grid grid-cols-2 gap-2">
-            <label className={`${chip(Boolean(photo))} relative flex cursor-pointer items-center justify-center`}>
-              {photo ? "เปลี่ยนรูป" : "เลือกรูป"}
-              <input type="file" accept="image/*" onChange={async (e) => {
-                const f = e.target.files?.[0]; e.target.value = "";
-                if (!f) return;
-                const im = new Image(); im.src = URL.createObjectURL(f);
-                try { await im.decode(); setPhoto(im); } catch { setMsg("อ่านรูปนี้ไม่ได้"); }
-              }} className="absolute inset-0 opacity-0" />
-            </label>
-            <button type="button" disabled={!photo} onClick={() => setPhoto(null)} className={chip(false)}>พื้นเรียบ</button>
+            {([["dark", "มืด"], ["light", "สว่าง"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tone === k} onClick={() => setTone(k)} className={chip(tone === k)}>{l}</button>)}
           </div>
-          <p className="mt-1.5 text-xs text-muted">รูปจะถูกปรับเป็นโทนเทาเกือบขาวดำ คอนทราสต์สูง ให้เข้ากับสไตล์</p>
         </fieldset>
       ) : (
       <fieldset>
@@ -282,7 +352,7 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       </fieldset>
       )}
       <div className="flex flex-wrap gap-2">
-        {([["route", "เส้นทาง"], ["pace", "เพซ"], ["caption", "ชื่องาน / กลุ่ม"]] as const).map(([k, l]) => (
+        {(src === "group" ? ([["route", "เส้นทาง"], ["pace", "เพซ"], ["caption", "ชื่องาน / กลุ่ม"]] as const) : mode === "route" ? ([["caption", "ชื่อกิจกรรม"]] as const) : ([["pace", "เพซ"], ["caption", "ชื่อกิจกรรม"]] as const)).map(([k, l]) => (
           <button key={k} type="button" aria-pressed={show[k]} onClick={() => setShow((s) => ({ ...s, [k]: !s[k] }))} className={`min-h-9 rounded-full border px-3 text-[13px] ${show[k] ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-muted"}`}>{show[k] ? "✓ " : ""}{l}</button>
         ))}
       </div>
@@ -293,88 +363,4 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       </div>
     </div>
   );
-}
-
-// Minimal 4:3 card: plain light gray (or a desaturated photo), the route centered with lots of space
-// around it, three quiet numbers underneath, and a tiny wordmark.
-function drawMinimal(ctx: CanvasRenderingContext2D, run: Run, photo: HTMLImageElement | null, lang: Lang, show: { route: boolean; pace: boolean; caption: boolean }) {
-  const onPhoto = Boolean(photo);
-  ctx.save();
-  if (photo) {
-    const k = Math.max(MW / photo.naturalWidth, MH / photo.naturalHeight);
-    const w = photo.naturalWidth * k, h = photo.naturalHeight * k;
-    ctx.filter = "grayscale(0.9) contrast(1.22) brightness(1.03)";
-    ctx.drawImage(photo, (MW - w) / 2, (MH - h) / 2, w, h);
-    ctx.filter = "none";
-    // soft green-gray wash keeps it near-monochrome with the palette
-    ctx.globalCompositeOperation = "soft-light";
-    ctx.fillStyle = MONO.green; ctx.globalAlpha = 0.35; ctx.fillRect(0, 0, MW, MH);
-    ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
-    const g = ctx.createLinearGradient(0, MH * 0.55, 0, MH);
-    g.addColorStop(0, "rgba(3,4,4,0)"); g.addColorStop(1, "rgba(3,4,4,.62)");
-    ctx.fillStyle = g; ctx.fillRect(0, 0, MW, MH);
-  } else {
-    ctx.fillStyle = MONO.light; ctx.fillRect(0, 0, MW, MH);
-    const g = ctx.createRadialGradient(MW / 2, MH * 0.42, 80, MW / 2, MH * 0.5, MW * 0.75);
-    g.addColorStop(0, "rgba(255,255,255,.35)"); g.addColorStop(1, "rgba(56,66,58,.10)");
-    ctx.fillStyle = g; ctx.fillRect(0, 0, MW, MH);
-  }
-  ctx.restore();
-
-  const ink = onPhoto ? MONO.light : MONO.black;
-  const quiet = onPhoto ? MONO.mid : MONO.charcoal;
-  const f = (w: number, px: number) => `${w} ${px}px Kanit, 'IBM Plex Sans Thai', sans-serif`;
-
-  // top corners: wordmark + date
-  ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = quiet; ctx.font = f(600, 26); ctx.textAlign = "left";
-  ctx.save(); ctx.translate(72, 92); ctx.fillText("W I N G", 0, 0); ctx.restore();
-  ctx.textAlign = "right"; ctx.font = f(400, 26);
-  const date = new Intl.DateTimeFormat(lang === "th" ? "th-TH" : "en-GB", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "numeric" }).format(new Date(run.startedAt));
-  ctx.fillText(date.toUpperCase(), MW - 72, 92);
-
-  // route, centered, about 40% of the height
-  if (show.route && run.route.length > 1) {
-    const lats = run.route.map((p) => p[1]), lngs = run.route.map((p) => p[0]);
-    const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
-    const k = Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
-    const rw = Math.max((maxLng - minLng) * k, 1e-6), rh = Math.max(maxLat - minLat, 1e-6);
-    const bw = 560, bh = 430, cx = MW / 2, cy = 430;
-    const sc = Math.min(bw / rw, bh / rh);
-    const ox = cx - (rw * sc) / 2, oy = cy + (rh * sc) / 2;
-    const P = (p: LngLat) => [ox + (p[0] - minLng) * k * sc, oy - (p[1] - minLat) * sc] as const;
-    ctx.beginPath();
-    run.route.forEach((p, i) => { const [x, y] = P(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-    ctx.strokeStyle = onPhoto ? MONO.light : MONO.charcoal;
-    ctx.lineWidth = 9; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.stroke();
-    const [sx, sy] = P(run.route[0]), [ex, ey] = P(run.route[run.route.length - 1]);
-    ctx.fillStyle = MONO.green; ctx.beginPath(); ctx.arc(sx, sy, 13, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(ex, ey, 9, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // three numbers, centered, with thin dividers
-  const L = lang === "en" ? { d: "DISTANCE", t: "TIME", p: "PACE", km: "km", pk: "/km" } : { d: "ระยะทาง", t: "เวลา", p: "เพซ", km: "กม.", pk: "/กม." };
-  const cols: [string, string, string][] = [[L.d, (run.distanceM / 1000).toFixed(2), L.km], [L.t, duration(run.seconds), ""]];
-  if (show.pace) cols.push([L.p, pace(run.seconds / Math.max(run.distanceM / 1000, 0.001)), L.pk]);
-  const colW = 300, x0 = MW / 2 - (colW * cols.length) / 2, yTop = 800;
-  cols.forEach(([label, value, unit], i) => {
-    const cx = x0 + colW * i + colW / 2;
-    if (i) { ctx.fillStyle = onPhoto ? "rgba(219,223,226,.35)" : MONO.mid; ctx.fillRect(x0 + colW * i, yTop - 10, 2, 120); }
-    ctx.textAlign = "center";
-    ctx.fillStyle = quiet; ctx.font = f(500, 22); ctx.fillText(label, cx, yTop + 14);
-    ctx.font = f(300, 64);
-    const vw = ctx.measureText(value).width;
-    ctx.font = f(500, 22);
-    const uw = unit ? ctx.measureText(unit).width + 8 : 0;
-    const left = cx - (vw + uw) / 2;
-    ctx.textAlign = "left";
-    ctx.fillStyle = ink; ctx.font = f(300, 64); ctx.fillText(value, left, yTop + 86);
-    if (unit) { ctx.fillStyle = MONO.green; ctx.font = f(500, 22); ctx.fillText(unit, left + vw + 8, yTop + 86); }
-  });
-  if (show.caption) {
-    ctx.textAlign = "center"; ctx.fillStyle = quiet; ctx.font = f(400, 24);
-    const cap = run.title.length > 48 ? run.title.slice(0, 47) + "…" : run.title;
-    ctx.fillText(cap, MW / 2, MH - 64);
-  }
-  ctx.textAlign = "left";
 }
