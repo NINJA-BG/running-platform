@@ -2,6 +2,9 @@
 export type Fill = { kind: "clear" } | { kind: "solid"; a: string } | { kind: "gradient"; a: string; b: string };
 
 export const SOLIDS = ["#0b0d0c", "#c6f432", "#ffffff", "#1e3a8a", "#ef4444", "#f97316", "#6b987c", "#c5cace"];
+// Colours offered for the route line and the numbers.
+export const INKS = ["#c6f432", "#ffffff", "#0b0d0c", "#ffd60a", "#ff7a18", "#ef4444", "#f857a6", "#00c6ff", "#2fbf71"];
+
 export const GRADIENTS: [string, string][] = [
   ["#ff7a18", "#af002d"],
   ["#00c6ff", "#0072ff"],
