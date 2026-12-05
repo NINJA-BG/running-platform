@@ -258,9 +258,14 @@ export function planDates(kind: Repeat, fromDate: string, toDate: string, time: 
 
 export async function createPlan(
   actor: Actor,
-  p: { title: string; location: string | null; visibility: "friends" | "public"; kind: Repeat; from: string; to: string; time: string; rows: PlanRow[] },
+  p: { title: string; location: string | null; visibility: "friends" | "public" | "crew"; kind: Repeat; from: string; to: string; time: string; rows: PlanRow[]; crew_id?: string | null },
   invitees: string[],
 ) {
+  // Crew schedules: only the crew's owner/admins post them; members join day by day.
+  if (p.crew_id) {
+    const { crewMembership, canManage } = await import("./crews");
+    if (!canManage(await crewMembership(p.crew_id, actor.id))) fail("FORBIDDEN");
+  }
   const rows = p.rows.slice(0, 62).map((r) => ({
     key: r.key,
     run_type: r.run_type ? String(r.run_type).slice(0, 20) : null,
@@ -284,7 +289,7 @@ export async function createPlan(
     ids.push(id);
     batch.set(ref(C.appointments, id), {
       title: p.title, location: d.row.location ?? p.location, visibility: p.visibility, start_at: d.start_at, target_m: d.row.target_m,
-      run_type: d.row.run_type, target_pace: d.row.target_pace,
+      run_type: d.row.run_type, target_pace: d.row.target_pace, crew_id: p.crew_id ?? null,
       owner_id: actor.id, group_id: null, reminded_24h: false, reminded_30m: false, created_at: nowIso(),
       series_id: seriesId, repeat: p.kind, occurrence: i + 1, occurrences: dates.length,
     } satisfies Appointment);
@@ -297,6 +302,13 @@ export async function createPlan(
   }
   if (ops) await batch.commit();
   const me = await getProfile(actor.id);
+  if (p.crew_id) {
+    const { crewMembers, getCrew } = await import("./crews");
+    const crew = await getCrew(p.crew_id);
+    for (const m of (await crewMembers(p.crew_id)).filter((x) => x.status === "active" && x.user_id !== actor.id)) {
+      await notify(m.user_id, "invite", `แก๊ง ${crew?.name ?? ""} ลงตารางวิ่งใหม่`, `${p.title} · ${dates.length} วัน · เริ่ม ${dmhm(dates[0].start_at)} กดจอยวันที่อยากวิ่ง`, `/app/crews/${p.crew_id}`, { crew_id: p.crew_id, series_id: seriesId });
+    }
+  }
   for (const u of friends) {
     await notify(u, "invite", `${me?.display_name ?? "เพื่อน"} ชวนคุณเข้าตารางวิ่ง`, `${p.title} · ${dates.length} วัน · ${dmhm(dates[0].start_at)} – ${dmhm(dates[dates.length - 1].start_at)}`, "/app/calendar", { appointment_id: ids[0], series_id: seriesId });
   }
@@ -317,7 +329,7 @@ export async function getPlan(shareId: string) {
   const owner = await getProfile(items[0].owner_id);
   const inv = await listIn<Invite>(C.invites, "appointment_id", items.map((a) => a.id));
   const people = new Set(inv.filter((i) => i.status === "accepted").map((i) => i.user_id));
-  return { items, owner, ownerId: items[0].owner_id, title: items[0].title, location: items[0].location, repeat: items[0].repeat ?? null, joined: people.size, invites: inv };
+  return { items, owner, ownerId: items[0].owner_id, title: items[0].title, location: items[0].location, repeat: items[0].repeat ?? null, joined: people.size, invites: inv, crewId: items[0].crew_id ?? null };
 }
 
 // Open runs anyone can join ("ชวนกันวิ่ง"): public appointments/schedules, no approval needed.
@@ -349,6 +361,15 @@ export async function joinPlan(actor: Actor, shareId: string) {
   const p = await getPlan(shareId);
   if (!p) fail("NOT_FOUND");
   if (p!.ownerId === actor.id) return { added: 0 };
+  // Crew days: open crews let you in on the way; approval crews need you to be a member first.
+  if (p!.crewId) {
+    const { crewMembership, joinCrew } = await import("./crews");
+    const m = await crewMembership(p!.crewId, actor.id);
+    if (m?.status !== "active") {
+      const r = await joinCrew(actor, p!.crewId);
+      if (r.status !== "active") fail("CREW_MEMBERS_ONLY");
+    }
+  }
   const now = new Date(Date.now() - 3600e3).toISOString();
   let added = 0;
   const batch = db().batch();

@@ -115,6 +115,7 @@ export type RunSession = {
   chunk_len: number;
   path: LatLng[] | null;
   splits: number[];
+  appointment_id?: string | null;
   split_rows?: { km: number; s: number; pace: number; elev: number | null; hr: number | null }[];
   avg_hr?: number | null;
   max_hr?: number | null;
@@ -137,11 +138,12 @@ export type RunPhoto = { session_id: string; user_id: string; path: string; url:
 export type Follow = { follower_id: string; followee_id: string; created_at: string };
 export type Appointment = {
   owner_id: string; title: string; start_at: string; target_m: number | null; location: string | null;
-  visibility: "friends" | "public"; group_id: string | null; reminded_24h: boolean; reminded_30m: boolean; reminded_start?: boolean; created_at: string;
+  visibility: "friends" | "public" | "crew"; group_id: string | null; reminded_24h: boolean; reminded_30m: boolean; reminded_start?: boolean; created_at: string;
   // Repeating appointments: every occurrence is its own document sharing a series id.
   series_id?: string | null; repeat?: Repeat | null; occurrence?: number; occurrences?: number;
   // Run schedule details for this day.
   run_type?: string | null; target_pace?: number | null;
+  crew_id?: string | null;
 };
 export type Repeat = "daily" | "weekly" | "monthly";
 export type Invite = { appointment_id: string; user_id: string; owner_id: string; status: "invited" | "accepted" | "declined"; created_at: string };
@@ -177,3 +179,11 @@ export const ACTIVE_STATUSES: EventStatus[] = ["published", "registration_closed
 
 export type PhotoTag = { user_id: string; x: number; y: number };
 export type GroupPhoto = { group_id: string; url: string; path: string; tags: PhotoTag[]; tagged: string[]; by: string; created_at: string };
+
+// A running crew ("แก๊ง"): a standing group that posts run days for its members to join.
+export type Crew = {
+  name: string; description: string | null; photo_url: string | null; owner_id: string; code: string;
+  join_mode: "open" | "approval"; members: number; created_at: string;
+};
+export type CrewRole = "owner" | "admin" | "member";
+export type CrewMember = { crew_id: string; user_id: string; role: CrewRole; status: "active" | "pending"; joined_at: string };

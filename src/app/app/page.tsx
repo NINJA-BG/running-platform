@@ -3,7 +3,9 @@ import { RunEventButton } from "@/components/run-event-button";
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { ACTIVE_STATUSES, activeSession, myRegistrations, mySessions, runnerStats, unreadCount } from "@/lib/db";
+import { ACTIVE_STATUSES, activeSession, myAppointments, myCrews, myRegistrations, mySessions, runnerStats, unreadCount } from "@/lib/db";
+import { CrewAvatar } from "@/components/crew-avatar";
+import { workoutLabel } from "@/lib/sports";
 import { Avatar, Card, Empty } from "@/components/ui";
 import { InstallBanner } from "@/components/install-banner";
 import { duration, km, pace, thDate } from "@/lib/format";
@@ -14,20 +16,32 @@ export default async function RunnerHome() {
   kickScheduler();
   const user = await requireUser();
   kickStrava({ id: user.id, role: user.role });
-  const [stats, regs, sessions, unread, active] = await Promise.all([
+  const nowT = nowMs();
+  const [stats, regs, sessions, unread, active, appts, crews] = await Promise.all([
     runnerStats(user.id),
     myRegistrations(user.id),
     mySessions(user.id, 1),
     unreadCount(user.id),
     activeSession(user.id),
+    myAppointments(user.id, new Date(nowT - 3 * 3600e3).toISOString(), new Date(nowT + 30 * 86400e3).toISOString()),
+    myCrews(user.id),
   ]);
+  // Runs I'm going to: ones I posted or joined.
+  const going = appts.filter((a) => a.owner_id === user.id || a.my_invite?.status === "accepted");
+  const crewName = new Map(crews.map((c) => [c.id, c.name]));
+  const bkkKey = (ms: number) => new Date(ms + 7 * 3600e3).toISOString().slice(0, 10);
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const ms = nowT + i * 86400e3, key = bkkKey(ms);
+    return { key, d: new Date(ms + 7 * 3600e3), runs: going.filter((a) => bkkKey(Date.parse(a.start_at)) === key) };
+  });
+  const dayHref = (a: (typeof going)[number]) => (a.crew_id ? `/app/crews/${a.crew_id}/day/${a.id}` : `/plan/${a.series_id ?? a.id}`);
   const last = sessions[0] ?? null;
   const list = regs.filter((r) => r.status === "registered" && ACTIVE_STATUSES.includes(r.event.status) && r.distance).slice(0, 5)
     .map((r) => ({ id: r.id, reg_no: r.reg_no, events: r.event, event_distances: r.distance!, race_results: r.result }));
   const days = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
   const maxDay = Math.max(...stats.week_days.map(Number), 1);
   const today = (new Date(nowMs() + 7 * 3600e3).getUTCDay() + 6) % 7;
-  const resumeHref = active ? `/app/run?${active.registration_id ? `registration=${active.registration_id}` : active.group_id ? `group=${active.group_id}` : "free=1"}` : null;
+  const resumeHref = active ? `/app/run?${active.registration_id ? `registration=${active.registration_id}` : active.group_id ? `group=${active.group_id}` : active.appointment_id ? `day=${active.appointment_id}` : "free=1"}` : null;
   const runnable = list.find((r) => r.events.status !== "published" || Date.parse(r.events.start_at) <= nowMs());
 
   return (
@@ -48,10 +62,55 @@ export default async function RunnerHome() {
 
       <InstallBanner />
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <Link href="/app/calendar" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-card text-sm">ปฏิทินนัดวิ่ง</Link>
-        <Link href="/app/friends" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-card text-sm">เพื่อน</Link>
-      </div>
+      <section aria-labelledby="cal-h" className="flex flex-col gap-3 rounded-[20px] border border-line bg-card p-4">
+        <div className="flex items-center justify-between">
+          <h2 id="cal-h" className="text-[15px] font-semibold">ตารางวิ่งของฉัน</h2>
+          <Link href="/app/calendar" className="text-[13px] text-lime">ปฏิทิน ›</Link>
+        </div>
+        <div className="grid grid-cols-7 gap-1.5">
+          {week.map((w, i) => (
+            <div key={w.key} className={`flex flex-col items-center gap-1 rounded-xl py-2 ${i === 0 ? "bg-lime text-ink" : w.runs.length ? "bg-lime-soft" : "bg-ink-2"}`}>
+              <span className={`text-[11px] ${i === 0 ? "font-semibold" : "text-muted"}`}>{["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"][w.d.getUTCDay()]}</span>
+              <span className="font-display text-lg font-semibold leading-none">{w.d.getUTCDate()}</span>
+              <span className="flex h-1.5 gap-0.5">{w.runs.slice(0, 3).map((r) => <span key={r.id} className={`size-1.5 rounded-full ${i === 0 ? "bg-ink" : "bg-lime"}`} />)}</span>
+            </div>
+          ))}
+        </div>
+        {going.length === 0 ? (
+          <p className="text-[13px] text-muted">ยังไม่ได้จอยวันวิ่งไหน · <Link href="/app/crews" className="text-lime">ดูตารางของแก๊ง</Link></p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {going.slice(0, 4).map((a) => (
+              <li key={a.id}>
+                <Link href={dayHref(a)} className="flex items-center gap-3 rounded-xl bg-ink-2 px-3 py-2.5">
+                  <span className="w-14 shrink-0 text-center"><span className="block text-[11px] text-muted">{new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", weekday: "short", day: "numeric" }).format(new Date(a.start_at))}</span><span className="font-display font-semibold text-lime">{new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(a.start_at))}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{a.title}</span><span className="block truncate text-xs text-muted">{[a.crew_id ? crewName.get(a.crew_id) : null, a.run_type ? workoutLabel("run", a.run_type) : null, a.target_m ? `${km(a.target_m, 1)} กม.` : null, a.target_pace ? `เพซ ${pace(a.target_pace)}` : null].filter(Boolean).join(" · ")}</span></span>
+                  <span className="text-muted" aria-hidden="true">›</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="crew-h" className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <h2 id="crew-h" className="text-[15px] font-semibold">แก๊งของฉัน</h2>
+          <Link href="/app/crews" className="text-[13px] text-lime">ทั้งหมด ›</Link>
+        </div>
+        <div className="-mx-5 flex gap-3 overflow-x-auto px-5 pb-1">
+          {crews.map((c) => (
+            <Link key={c.id} href={`/app/crews/${c.id}`} className="flex w-20 shrink-0 flex-col items-center gap-1.5 text-center">
+              <CrewAvatar name={c.name} url={c.photo_url} size={60} />
+              <span className="line-clamp-2 text-xs leading-tight">{c.name}</span>
+            </Link>
+          ))}
+          <Link href="/app/crews/new" className="flex w-20 shrink-0 flex-col items-center gap-1.5 text-center">
+            <span className="flex size-[60px] items-center justify-center rounded-2xl border-2 border-dashed border-line-2 text-2xl text-muted">+</span>
+            <span className="text-xs text-muted">สร้างแก๊ง</span>
+          </Link>
+        </div>
+      </section>
 
       <Card className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between">

@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 
 const items = [
   { href: "/app", label: "หน้าหลัก", icon: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /> },
-  { href: "/events", label: "กิจกรรม", icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></> },
+  { href: "/app/crews", label: "แก๊ง", icon: <><circle cx="9" cy="8.5" r="3" /><path d="M3.5 19a5.5 5.5 0 0 1 11 0M15.5 5.6a3 3 0 0 1 0 5.8M17 13.6a5.5 5.5 0 0 1 3.5 5.4" /></> },
   { href: "/app/run", label: "วิ่ง", icon: <><circle cx="12" cy="12" r="9" /><path d="M10 8.5v7l5.5-3.5z" /></> },
   { href: "/app/runs", label: "ประวัติ", icon: <path d="M8 21V11M12 21V5M16 21v-7" /> },
   { href: "/app/me", label: "ฉัน", icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></> },
@@ -32,15 +32,16 @@ export function RunnerSideNav({ orgs, isAdmin }: { orgs: { id: string; name: str
   const path = usePathname();
   const all = [
     ...items,
-    { href: "/app/groups", label: "วิ่งกลุ่ม", icon: null },
-    { href: "/app/friends", label: "เพื่อน", icon: null },
     { href: "/app/calendar", label: "ปฏิทิน", icon: null },
+    { href: "/app/friends", label: "เพื่อน", icon: null },
     { href: "/app/notifications", label: "แจ้งเตือน", icon: null },
+    { href: "/events", label: "งานวิ่ง (อีเวนต์)", icon: null },
     { href: "/app/my-events", label: "งานที่สมัคร", icon: null },
+    { href: "/app/groups", label: "วิ่งกลุ่มครั้งเดียว", icon: null },
   ];
   return (
     <aside className="no-print hidden w-56 shrink-0 flex-col gap-6 border-r border-line px-3 py-6 md:flex">
-      <Link href="/app" className="px-3 font-display text-lg font-extrabold italic text-lime">Running</Link>
+      <Link href="/app" className="px-3 font-display text-lg font-extrabold italic text-lime">Wing</Link>
       <nav aria-label="เมนูนักวิ่ง" className="flex flex-col gap-1">
         {all.map((i) => {
           const on = i.href === "/app" ? path === "/app" : path.startsWith(i.href);

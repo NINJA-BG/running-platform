@@ -1,15 +1,15 @@
 import { nowMs } from "@/lib/time";
 import { requireUser } from "@/lib/auth";
-import { C, getDoc, getEvent, getGroup, getPrefs, getRegistration, getRoute, isGroupMember, myGroups, myRegistrations, type RaceResult } from "@/lib/db";
+import { C, getDoc, getEvent, getGroup, getPrefs, getRegistration, getRoute, isGroupMember, myAppointments, myGroups, myRegistrations, type RaceResult } from "@/lib/db";
 import { RunTracker, type RunChoice, type RunContext } from "./run-tracker";
 
 export const metadata = { title: "วิ่ง" };
 
-export default async function RunPage({ searchParams }: { searchParams: Promise<{ registration?: string; group?: string; free?: string }> }) {
+export default async function RunPage({ searchParams }: { searchParams: Promise<{ registration?: string; group?: string; free?: string; day?: string }> }) {
   const user = await requireUser("/app/run");
   const sp = await searchParams;
   const now = nowMs();
-  const [prefs, allRegs, allGroups] = await Promise.all([getPrefs(user.id), myRegistrations(user.id), myGroups(user.id)]);
+  const [prefs, allRegs, allGroups, myDays] = await Promise.all([getPrefs(user.id), myRegistrations(user.id), myGroups(user.id), myAppointments(user.id, new Date(now - 10 * 3600e3).toISOString(), new Date(now + 3 * 3600e3).toISOString())]);
   const alerts = { km: prefs.km_split, vibrate: prefs.vibrate, goal: prefs.goal };
 
   // What this run can count towards (shown in the "record for" menu).
@@ -21,6 +21,9 @@ export default async function RunPage({ searchParams }: { searchParams: Promise<
     ...allGroups
       .filter((g) => Math.abs(Date.parse(g.start_at) - now) <= 12 * 3600e3)
       .map((g) => ({ href: `/app/run?group=${g.id}`, title: g.name, sub: "วิ่งกลุ่ม · ผลขึ้นในสรุปกลุ่ม", kind: "group" as const })),
+    ...myDays
+      .filter((a) => (a.owner_id === user.id || a.my_invite?.status === "accepted") && Date.parse(a.start_at) - 3 * 3600e3 <= now)
+      .map((a) => ({ href: `/app/run?day=${a.id}`, title: a.title, sub: `นัดวิ่ง ${new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(a.start_at))} · ผลขึ้นในสรุปวันนั้น`, kind: "day" as const })),
   ];
 
   let ctx: RunContext = { kind: "free", id: null, title: "บันทึกส่วนตัว", subtitle: "ไม่นับเข้างานใด", targetM: null, accumulate: false, priorM: 0, href: "/app/run" };
@@ -45,6 +48,10 @@ export default async function RunPage({ searchParams }: { searchParams: Promise<
       }
       if (!choices.some((c) => c.href === ctx.href)) notice = `ยังไม่ถึงช่วงเวลาวิ่งของ ${ev.name} (${new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(ev.start_at))})`;
     } else notice = "ไม่พบการสมัครนี้ บันทึกเป็นการวิ่งส่วนตัวแทน";
+  } else if (sp.day) {
+    const a = myDays.find((x) => x.id === sp.day);
+    if (a) ctx = { kind: "day", id: a.id, title: a.title, subtitle: "นัดวิ่ง", targetM: a.target_m, accumulate: false, priorM: 0, href: `/app/run?day=${a.id}` };
+    else notice = "นัดนี้ยังไม่ถึงเวลา หรือคุณยังไม่ได้จอย บันทึกเป็นการวิ่งส่วนตัวแทน";
   } else if (sp.group) {
     const g = (await isGroupMember(user.id, sp.group)) ? await getGroup(sp.group) : null;
     if (g) ctx = { kind: "group", id: g.id, title: g.name, subtitle: "วิ่งกลุ่ม", targetM: g.target_m, accumulate: false, priorM: 0, href: `/app/run?group=${g.id}` };

@@ -55,7 +55,10 @@ export class FakeDb {
       const parts = k.split(".");
       let o: Data = next;
       for (const p of parts.slice(0, -1)) o = (o[p] ??= {}) as Data;
-      o[parts[parts.length - 1]] = clone(v);
+      // FieldValue.increment(n) from firebase-admin serializes with an `operand`.
+      const inc = v && typeof v === "object" && v.constructor?.name?.includes("Increment") ? Number((v as { operand?: number }).operand) : null;
+      const last = parts[parts.length - 1];
+      o[last] = inc !== null ? Number(o[last] ?? 0) + inc : clone(v);
     }
     this.store.set(path, next);
   }

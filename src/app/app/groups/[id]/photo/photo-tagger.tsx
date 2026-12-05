@@ -109,7 +109,7 @@ function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members:
 
 type FaceDetectorCtor = new (o?: { fastMode?: boolean; maxDetectedFaces?: number }) => { detect(i: ImageBitmapSource): Promise<{ boundingBox: DOMRectReadOnly }[]> };
 
-export function PhotoTagger({ groupId, groupName, startAt, members }: { groupId: string; groupName: string; startAt: string; members: Member[] }) {
+export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, doneUrl }: { groupId: string; groupName: string; startAt: string; members: Member[]; uploadUrl?: string; doneUrl?: string }) {
   const router = useRouter();
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -184,10 +184,10 @@ export function PhotoTagger({ groupId, groupName, startAt, members }: { groupId:
       const fd = new FormData();
       fd.set("image", new File([b], "group.jpg", { type: "image/jpeg" }));
       fd.set("tags", JSON.stringify(tags));
-      const res = await fetch(`/api/groups/${groupId}/photos`, { method: "POST", body: fd });
+      const res = await fetch(uploadUrl ?? `/api/groups/${groupId}/photos`, { method: "POST", body: fd });
       const j = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok || j.error) throw new Error(j.error ?? "SERVER_ERROR");
-      router.push(`/app/groups/${groupId}?photo=1#photos`);
+      router.push(doneUrl ?? `/app/groups/${groupId}?photo=1#photos`);
     } catch (e) {
       setError(friendlyError((e as Error).message));
       setBusy(null);

@@ -20,7 +20,7 @@ export async function activeSession(uid: string) {
   return rows.sort((a, b) => b.started_at.localeCompare(a.started_at))[0] ?? null;
 }
 
-export async function startSession(actor: Actor, opts: { registrationId: string | null; groupId: string | null; client: string | null; sport?: string | null; runType?: string | null }) {
+export async function startSession(actor: Actor, opts: { registrationId: string | null; groupId: string | null; client: string | null; sport?: string | null; runType?: string | null; appointmentId?: string | null }) {
   const regId = opts.registrationId || null;
   const groupId = opts.groupId || null;
   const open = await list<RunSession>(col(C.sessions).where("user_id", "==", actor.id).where("status", "in", ["active", "paused"]));
@@ -46,6 +46,14 @@ export async function startSession(actor: Actor, opts: { registrationId: string 
     distanceId = r!.distance_id;
   }
   if (groupId && !(await ref(C.groupMembers, pairId(groupId, actor.id)).get()).exists) fail("NOT_GROUP_MEMBER");
+  // Running for a crew day / appointment you signed up for (or posted): results show on that day.
+  let appointmentId: string | null = null;
+  if (opts.appointmentId) {
+    const a = await getDoc<{ owner_id: string; start_at: string }>(C.appointments, opts.appointmentId);
+    const t = a ? Date.parse(a.start_at) : NaN;
+    const signed = a && (a.owner_id === actor.id || (await ref(C.invites, pairId(opts.appointmentId, actor.id)).get()).exists);
+    if (signed && Date.now() >= t - 3 * 3600e3 && Date.now() <= t + 10 * 3600e3) appointmentId = opts.appointmentId;
+  }
 
   const now = nowIso();
   const batch = db().batch();
@@ -56,7 +64,7 @@ export async function startSession(actor: Actor, opts: { registrationId: string 
     sport, run_type: runType, status: "active", started_at: now, finished_at: null, distance_m: 0, moving_seconds: 0, elapsed_seconds: 0,
     valid_points: 0, total_points: 0, last_seq: 0, max_gap_seconds: 0, flags: [], last_valid: null, last_valid_t: null,
     chunk_no: 0, chunk_len: 0, path: null, splits: [], checkpoints_passed: [], feel: null, note: null,
-    client_info: opts.client?.slice(0, 200) ?? null, created_at: now,
+    client_info: opts.client?.slice(0, 200) ?? null, created_at: now, appointment_id: appointmentId,
   } satisfies RunSession);
   await batch.commit();
   return id;
@@ -468,9 +476,9 @@ export async function groupSummary(groupId: string) {
 }
 
 // ---------- group photos with tagged runners ----------
-export async function addGroupPhoto(actor: Actor, groupId: string, img: { url: string; path: string }, rawTags: unknown) {
-  const members = await list<GroupMember>(col(C.groupMembers).where("group_id", "==", groupId));
-  const ids = new Set(members.map((m) => m.user_id));
+// contextId is a group run id, or a crew day / appointment id (then pass who signed up as memberIds).
+export async function addGroupPhoto(actor: Actor, groupId: string, img: { url: string; path: string }, rawTags: unknown, opts: { memberIds?: string[]; title?: string; link?: string } = {}) {
+  const ids = new Set(opts.memberIds ?? (await list<GroupMember>(col(C.groupMembers).where("group_id", "==", groupId))).map((m) => m.user_id));
   if (!ids.has(actor.id)) fail("FORBIDDEN");
   const tags: PhotoTag[] = [];
   for (const t of Array.isArray(rawTags) ? rawTags.slice(0, 40) : []) {
@@ -481,11 +489,11 @@ export async function addGroupPhoto(actor: Actor, groupId: string, img: { url: s
   }
   const id = newId();
   await ref(C.groupPhotos, id).set({ group_id: groupId, url: img.url, path: img.path, tags, tagged: tags.map((t) => t.user_id), by: actor.id, created_at: nowIso() } satisfies GroupPhoto);
-  const g = await getDoc<{ name: string }>(C.groups, groupId);
+  const title = opts.title ?? (await getDoc<{ name: string }>(C.groups, groupId))?.name ?? "วิ่งกลุ่ม";
   const me = await getDoc<{ display_name: string }>(C.profiles, actor.id);
   for (const t of tags) {
     if (t.user_id === actor.id) continue;
-    await notify(t.user_id, "system", `${me?.display_name ?? "เพื่อน"} แท็กคุณในรูปกลุ่ม`, `${g?.name ?? "วิ่งกลุ่ม"} · พร้อมผลวิ่งของคุณบนภาพ`, `/app/groups/${groupId}#photos`, { group_id: groupId, photo_id: id });
+    await notify(t.user_id, "system", `${me?.display_name ?? "เพื่อน"} แท็กคุณในรูปกลุ่ม`, `${title} · พร้อมผลวิ่งของคุณบนภาพ`, opts.link ?? `/app/groups/${groupId}#photos`, { group_id: groupId, photo_id: id });
   }
   return { id };
 }
@@ -498,7 +506,7 @@ export async function listGroupPhotos(groupId: string) {
 export async function deleteGroupPhoto(actor: Actor, photoId: string) {
   const p = await getDoc<GroupPhoto>(C.groupPhotos, photoId);
   if (!p) fail("NOT_FOUND");
-  const g = await getDoc<{ owner_id: string }>(C.groups, p!.group_id);
+  const g = (await getDoc<{ owner_id: string }>(C.groups, p!.group_id)) ?? (await getDoc<{ owner_id: string }>(C.appointments, p!.group_id));
   if (p!.by !== actor.id && g?.owner_id !== actor.id && !p!.tagged.includes(actor.id) && actor.role !== "admin") fail("FORBIDDEN");
   await ref(C.groupPhotos, photoId).delete();
   return p!;

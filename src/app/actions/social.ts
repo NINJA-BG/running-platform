@@ -170,21 +170,23 @@ export async function respondInvite(form: FormData) {
 
 export async function deleteGroupPhoto(form: FormData) {
   const groupId = String(form.get("group_id"));
-  const { actor } = await me(`/app/groups/${groupId}`);
+  const backTo = safePath(form.get("back"), `/app/groups/${groupId}#photos`);
+  const { actor } = await me(backTo);
   try {
     const p = await db.deleteGroupPhoto(actor, String(form.get("photo_id")));
     const { deleteFile } = await import("@/lib/storage");
     await deleteFile(p.path).catch(() => {});
   } catch {}
-  revalidatePath(`/app/groups/${groupId}`);
-  redirect(`/app/groups/${groupId}#photos`);
+  revalidatePath(backTo.split("#")[0]);
+  redirect(backTo);
 }
 
 const planSchema = z.object({
   title: z.string().trim().min(2, "ตั้งชื่อตารางก่อนบันทึก").max(100),
   location: z.string().trim().max(160).optional().default(""),
-  visibility: z.enum(["friends", "public"]),
+  visibility: z.enum(["friends", "public", "crew"]),
   kind: z.enum(["daily", "weekly", "monthly"]),
+  crew_id: z.string().max(80).nullable().optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "เลือกวันเริ่ม"),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "เลือกวันสิ้นสุด"),
   time: z.string().regex(/^\d{2}:\d{2}$/, "เลือกเวลา"),
@@ -200,8 +202,9 @@ export async function createRunPlan(_: ApptState, form: FormData): Promise<ApptS
   if (p.data.to < p.data.from) return { error: "วันสิ้นสุดต้องไม่ก่อนวันเริ่ม" };
   const { actor } = await me("/app/calendar");
   try {
-    const r = await db.createPlan(actor, { ...p.data, location: p.data.location || null }, p.data.invite);
+    const r = await db.createPlan(actor, { ...p.data, location: p.data.location || null, crew_id: p.data.crew_id ?? null, visibility: p.data.crew_id && p.data.visibility === "friends" ? "crew" : p.data.visibility }, p.data.invite);
     revalidatePath("/app/calendar");
+    if (p.data.crew_id) revalidatePath(`/app/crews/${p.data.crew_id}`);
     return { ok: `บันทึกตารางวิ่ง ${r.ids.length} วันแล้ว${r.sent ? ` ส่งคำชวนถึง ${r.sent} คน` : ""}${r.failed ? ` (ชวนไม่สำเร็จ ${r.failed} คน)` : ""}` };
   } catch (e) {
     return { error: friendlyError(e) };

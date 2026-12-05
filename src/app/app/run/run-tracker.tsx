@@ -15,8 +15,8 @@ import { clearLiveNotification, isIos, showLiveNotification, type LiveState } fr
 
 const LiveMap = dynamic(() => import("@/components/live-map").then((m) => m.LiveMap), { ssr: false, loading: () => <div className="absolute inset-0 bg-ink-2" /> });
 
-export type RunContext = { kind: "registration" | "group" | "free"; id: string | null; title: string; subtitle: string; targetM: number | null; accumulate: boolean; priorM: number; href: string };
-export type RunChoice = { href: string; title: string; sub: string; kind: "free" | "registration" | "group" };
+export type RunContext = { kind: "registration" | "group" | "free" | "day"; id: string | null; title: string; subtitle: string; targetM: number | null; accumulate: boolean; priorM: number; href: string };
+export type RunChoice = { href: string; title: string; sub: string; kind: "free" | "registration" | "group" | "day" };
 type Props = {
   ctx: RunContext;
   alerts: { km: boolean; vibrate: boolean; goal: boolean };
@@ -289,6 +289,7 @@ export function RunTracker({ ctx, alerts, choices, planned, checkpoints, notice,
     const { data: row, error: err } = await api<{ id: string; distance_m: number; last_seq: number; status: string }>("/api/runs", {
       registration: ctx.kind === "registration" ? ctx.id : null,
       group: ctx.kind === "group" ? ctx.id : null,
+      day: ctx.kind === "day" ? ctx.id : null,
       client: navigator.userAgent.slice(0, 200),
       sport,
       run_type: runType,

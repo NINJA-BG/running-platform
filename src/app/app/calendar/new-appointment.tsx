@@ -69,7 +69,7 @@ function RowEditor({ label, row, onChange, onRemove, placeHint }: { label: strin
   );
 }
 
-export function NewAppointment({ defaultStart, friends, openInitially, defaultPublic }: { defaultStart: string; friends: Friend[]; openInitially: boolean; defaultPublic?: boolean }) {
+export function NewAppointment({ defaultStart, friends, openInitially, defaultPublic, crewId, crewName }: { defaultStart: string; friends: Friend[]; openInitially: boolean; defaultPublic?: boolean; crewId?: string; crewName?: string }) {
   const [open, setOpen] = useState(openInitially);
   const [kind, setKind] = useState<Kind | null>(null);
   const [onceState, onceAction] = useActionState<ApptState, FormData>(createAppointment, {});
@@ -77,7 +77,7 @@ export function NewAppointment({ defaultStart, friends, openInitially, defaultPu
   const today = defaultStart.slice(0, 10);
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
-  const [vis, setVis] = useState<"friends" | "public">(defaultPublic ? "public" : "friends");
+  const [vis, setVis] = useState<"friends" | "public" | "crew">(crewId ? "crew" : defaultPublic ? "public" : "friends");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(addDays(today, 27));
@@ -115,11 +115,11 @@ export function NewAppointment({ defaultStart, friends, openInitially, defaultPu
 
   const badPace = Object.values(rows).some((r) => r.pace && paceSec(r.pace) === null);
   const payload = JSON.stringify({
-    title, location, visibility: vis, kind, from, to, time, invite: [...picked],
+    title, location, visibility: vis, kind, from, to, time, invite: [...picked], crew_id: crewId ?? null,
     rows: Object.entries(rows).map(([key, r]) => ({ key, run_type: r.run_type, target_m: r.km ? Math.round(Number(r.km) * 1000) : null, target_pace: paceSec(r.pace), location: r.place?.trim() || null })),
   });
 
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className="min-h-12 rounded-full bg-lime font-semibold text-ink">+ นัดวิ่ง / ตารางวิ่ง</button>;
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="min-h-12 rounded-full bg-lime font-semibold text-ink">{crewId ? "+ ลงตารางวิ่งให้แก๊ง" : "+ นัดวิ่ง / ตารางวิ่ง"}</button>;
 
   const head = (
     <div className="flex items-center justify-between">
@@ -156,7 +156,12 @@ export function NewAppointment({ defaultStart, friends, openInitially, defaultPu
       <Field label={kind === "once" ? "สถานที่ (ไม่บังคับ)" : "สถานที่หลัก (แต่ละวันเปลี่ยนได้ด้านล่าง)"}><input name="location" value={location} onChange={(e) => setLocation(e.target.value)} maxLength={160} className={inputDark} /></Field>
     </>
   );
-  const social = (
+  const social = crewId ? (
+    <fieldset><legend className="mb-2 text-sm font-medium">ใครจอยได้</legend>
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-ink-2 p-1">{([["crew", "เฉพาะสมาชิกแก๊ง"], ["public", "ชวนทุกคน"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={vis === k} onClick={() => setVis(k)} className={`h-10 rounded-lg text-[13px] ${vis === k ? "bg-lime font-semibold text-ink" : "text-muted"}`}>{l}</button>)}</div>
+      <p className="mt-1.5 text-xs text-muted">{vis === "public" ? "ขึ้นในหน้ากิจกรรม › ชวนกันวิ่งด้วย คนนอกกดจอยแล้วจะเข้าแก๊งให้อัตโนมัติ (ถ้าแก๊งเปิดสาธารณะ)" : `สมาชิก ${crewName ?? "แก๊ง"} ได้แจ้งเตือนและกดจอยแต่ละวันได้`}</p>
+    </fieldset>
+  ) : (
     <>
       <fieldset><legend className="mb-2 text-sm font-medium">ชวนเพื่อน (เฉพาะคนที่ติดตามกันทั้งสองฝ่าย)</legend>
         {friends.length === 0 ? <p className="text-xs text-muted">ยังไม่มีเพื่อนที่ติดตามกันทั้งสองฝ่าย</p> : (
@@ -179,7 +184,29 @@ export function NewAppointment({ defaultStart, friends, openInitially, defaultPu
     </>
   );
 
-  // Single appointment.
+  // Single appointment (for a crew it's a one-day schedule, so members can join it).
+  if (kind === "once" && crewId) {
+    const onceDate = from, onePayload = JSON.stringify({
+      title, location, visibility: vis, kind: "daily", from: onceDate, to: onceDate, time, invite: [], crew_id: crewId,
+      rows: [{ key: onceDate, run_type: onceRow.run_type, target_m: onceRow.km ? Math.round(Number(onceRow.km) * 1000) : null, target_pace: paceSec(onceRow.pace), location: null }],
+    });
+    return (
+      <form action={planAction} className="flex flex-col gap-3.5 rounded-2xl border border-line bg-card p-4">
+        {head}
+        <input type="hidden" name="plan" value={onePayload} />
+        {common}
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="วันที่"><input type="date" value={from} min={today} onChange={(e) => setFrom(e.target.value)} className={`${inputDark} h-12 w-full min-w-0 text-[15px]`} /></Field>
+          <Field label="เวลา"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={`${inputDark} h-12 w-full min-w-0 text-[15px]`} /></Field>
+        </div>
+        <RowEditor label="วิ่งอะไร" row={onceRow} onChange={setOnceRow} />
+        {social}
+        {planState.error && <Alert tone="bad">{planState.error}</Alert>}
+        {planState.ok && <Alert tone="ok">{planState.ok}</Alert>}
+        <Submit className="min-h-13 font-display text-lg" disabled={title.trim().length < 2}>ลงนัดให้แก๊ง</Submit>
+      </form>
+    );
+  }
   if (kind === "once") {
     return (
       <form action={onceAction} className="flex flex-col gap-3.5 rounded-2xl border border-line bg-card p-4">
