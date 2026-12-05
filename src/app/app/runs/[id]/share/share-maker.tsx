@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { duration, km, pace, thDate } from "@/lib/format";
 import type { LngLat } from "@/components/route-map";
+import { GRADIENTS, SOLIDS, cssFill, paintFill, themeFor, type Fill } from "@/lib/share-bg";
 import { MAP_CREDIT, fitMap, tileUrl, type MapTone } from "@/lib/map-tiles";
 
 type Run = { title: string; startedAt: string; distanceM: number; seconds: number; route: LngLat[] };
 type Group = { name: string; members: { name: string; distance_m: number; seconds: number }[] };
-type Bg = "clear" | "dark" | "lime";
 type Layout = "sticker" | "card";
 type Mode = "map" | "route" | "stats";
 type Lang = "en" | "th";
@@ -21,11 +21,6 @@ function hms(total: number, lang: Lang) {
   return h ? `${h}h ${two(m)}m ${two(sec)}s` : `${m}m ${two(sec)}s`;
 }
 
-const THEMES: Record<Bg, { card: string | null; ink: string; hero: string; sub: string; route: string; label: string; note: string }> = {
-  clear: { card: null, ink: "#ffffff", hero: "#c6f432", sub: "#e8ece9", route: "#c6f432", label: "โปร่งใส", note: "ลายตารางคือส่วนโปร่งใส วางทับรูปใน Story ได้" },
-  dark: { card: "#0b0d0c", ink: "#f4f6f2", hero: "#c6f432", sub: "#a3abA6", route: "#c6f432", label: "การ์ดมืด", note: "พื้นหลังสีเข้มทั้งภาพ" },
-  lime: { card: "#c6f432", ink: "#0b0d0c", hero: "#0b0d0c", sub: "#2e3a0a", route: "#0b0d0c", label: "การ์ดเขียว", note: "พื้นหลังสีเขียวมะนาวทั้งภาพ" },
-};
 
 const W = 1080, H = 1920;
 const MAP_BOX = { cx: W / 2, cy: 760, w: 860, h: 1000 };
@@ -51,7 +46,8 @@ async function loadMap(route: LngLat[], tone: MapTone): Promise<HTMLCanvasElemen
 
 export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group | null; profileUrl: string | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [bg, setBg] = useState<Bg>("clear");
+  const [fill, setFill] = useState<Fill>({ kind: "clear" });
+  const clear = fill.kind === "clear";
   const [layout, setLayout] = useState<Layout>("sticker");
   const [lang, setLang] = useState<Lang>("en");
   const [src, setSrc] = useState<"me" | "group">("me");
@@ -82,10 +78,10 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
     if (!c) return;
     const ctx = c.getContext("2d")!;
     if (c.width !== W) { c.width = W; c.height = H; }
-    const t = onMap ? { ...THEMES.dark, card: null, ink: "#ffffff", sub: "#dfe5e1" } : THEMES[bg];
+    const t = onMap ? { ink: "#ffffff", hero: "#c6f432", sub: "#dfe5e1", route: "#c6f432" } : themeFor(fill);
     ctx.clearRect(0, 0, W, H);
-    if (t.card) { ctx.fillStyle = t.card; ctx.fillRect(0, 0, W, H); }
-    const shadow = bg === "clear" || onMap;
+    if (!onMap) paintFill(ctx, fill, W, H);
+    const shadow = clear || onMap;
     const text = (s: string, x: number, y: number, font: string, color: string) => {
       ctx.font = font;
       ctx.fillStyle = color;
@@ -202,7 +198,7 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       ctx.textAlign = "center";
       for (const [label, value] of rows) {
         text(label, cx, y + 50, labelFont, t.ink);
-        text(value, cx, y + 175, "700 128px Kanit, sans-serif", bg === "clear" ? t.ink : t.hero);
+        text(value, cx, y + 175, "700 128px Kanit, sans-serif", clear ? t.ink : t.hero);
         y += ROW;
       }
       y += GAP;
@@ -258,7 +254,7 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       const bh = Math.min(560, y - 200);
       drawRoute(x0 + 310, y - 40 - bh / 2, 620, bh, 14);
     }
-  }, [bg, src, show, run, group, layout, lang, onMap, mapImg, mode]);
+  }, [fill, clear, src, show, run, group, layout, lang, onMap, mapImg, mode]);
 
   useEffect(() => { if (ready) draw(); }, [ready, draw]);
 
@@ -277,7 +273,7 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
     a.download = fileName;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-    setMsg(onMap ? `บันทึก ${fileName} แล้ว · 1080×1920 แผนที่ + ข้อมูล` : `บันทึก ${fileName} แล้ว · 1080×1920 ${bg === "clear" ? "พื้นหลังโปร่งใส" : THEMES[bg].label}`);
+    setMsg(onMap ? `บันทึก ${fileName} แล้ว · 1080×1920 แผนที่ + ข้อมูล` : `บันทึก ${fileName} แล้ว · 1080×1920 ${clear ? "พื้นหลังโปร่งใส" : fill.kind === "solid" ? "พื้นสีล้วน" : "พื้นไล่สี"}`);
   }
 
   async function share() {
@@ -317,11 +313,11 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
           ))}
         </div>
       )}
-      <div className={`relative mx-auto w-[234px] overflow-hidden rounded-2xl border border-line ${bg === "clear" && !onMap ? "checker" : ""}`}>
+      <div className={`relative mx-auto w-[234px] overflow-hidden rounded-2xl border border-line ${clear && !onMap ? "checker" : ""}`}>
         <canvas ref={canvas} width={W} height={H} className="block h-[416px] w-[234px]" role="img" aria-label="ตัวอย่างภาพที่จะบันทึก" />
         {onMap && !mapImg && <span className="absolute inset-0 flex items-center justify-center bg-ink/60 text-sm">กำลังโหลดแผนที่…</span>}
       </div>
-      <p className="text-center text-xs text-muted">{onMap ? (mapImg === "failed" ? "โหลดแผนที่ไม่ได้ตอนนี้ ภาพจะมีแค่เส้นทางบนพื้นเข้ม" : "แผนที่จริงจาก OpenStreetMap พร้อมเส้นทางและข้อมูล") : !hasRoute && src === "me" ? "กิจกรรมนี้ไม่มีเส้นทาง GPS จึงแชร์ได้เฉพาะข้อมูล" : THEMES[bg].note}</p>
+      <p className="text-center text-xs text-muted">{onMap ? (mapImg === "failed" ? "โหลดแผนที่ไม่ได้ตอนนี้ ภาพจะมีแค่เส้นทางบนพื้นเข้ม" : "แผนที่จริงจาก OpenStreetMap พร้อมเส้นทางและข้อมูล") : !hasRoute && src === "me" ? "กิจกรรมนี้ไม่มีเส้นทาง GPS จึงแชร์ได้เฉพาะข้อมูล" : clear ? "ลายตารางคือส่วนโปร่งใส วางทับรูปใน Story ได้" : fill.kind === "solid" ? "พื้นสีล้วนทั้งภาพ สีตัวอักษรปรับให้อ่านง่ายเอง" : "พื้นไล่สีทั้งภาพ สีตัวอักษรปรับให้อ่านง่ายเอง"}</p>
       {src === "me" && mode === "stats" && (
         <fieldset>
           <legend className="mb-2 text-[13px] font-semibold">จัดวาง</legend>
@@ -348,7 +344,41 @@ export function ShareMaker({ run, group, profileUrl }: { run: Run; group: Group 
       ) : (
       <fieldset>
         <legend className="mb-2 text-[13px] font-semibold">พื้นหลัง</legend>
-        <div className="grid grid-cols-3 gap-2">{(Object.keys(THEMES) as Bg[]).map((k) => <button key={k} type="button" aria-pressed={bg === k} onClick={() => setBg(k)} className={chip(bg === k)}>{THEMES[k].label}</button>)}</div>
+        <div className="grid grid-cols-3 gap-2">
+          {([["clear", "โปร่งใส"], ["solid", "สีล้วน"], ["gradient", "ไล่สี"]] as const).map(([k, l]) => (
+            <button key={k} type="button" aria-pressed={fill.kind === k} onClick={() => setFill(k === "clear" ? { kind: "clear" } : k === "solid" ? { kind: "solid", a: fill.kind === "gradient" ? fill.a : SOLIDS[0] } : { kind: "gradient", a: GRADIENTS[0][0], b: GRADIENTS[0][1] })} className={chip(fill.kind === k)}>{l}</button>
+          ))}
+        </div>
+        {fill.kind === "solid" && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+            {SOLIDS.map((c) => (
+              <button key={c} type="button" aria-label={`สี ${c}`} aria-pressed={fill.a === c} onClick={() => setFill({ kind: "solid", a: c })} style={{ background: c }} className={`size-10 rounded-full border border-line-2 ${fill.a === c ? "ring-2 ring-lime ring-offset-2 ring-offset-ink" : ""}`} />
+            ))}
+            <label className="relative flex size-10 cursor-pointer items-center justify-center rounded-full border border-dashed border-line-2 text-lg text-muted" title="เลือกสีเอง">
+              <span aria-hidden="true">+</span><span className="sr-only">เลือกสีเอง</span>
+              <input type="color" value={fill.a} onChange={(e) => setFill({ kind: "solid", a: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
+            </label>
+          </div>
+        )}
+        {fill.kind === "gradient" && (
+          <>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+              {GRADIENTS.map(([a, b]) => (
+                <button key={a + b} type="button" aria-label={`ไล่สี ${a} ถึง ${b}`} aria-pressed={fill.a === a && fill.b === b} onClick={() => setFill({ kind: "gradient", a, b })} style={{ background: cssFill({ kind: "gradient", a, b }) }} className={`size-10 rounded-full border border-line-2 ${fill.a === a && fill.b === b ? "ring-2 ring-lime ring-offset-2 ring-offset-ink" : ""}`} />
+              ))}
+            </div>
+            <div className="mt-2.5 flex items-center gap-2 text-[13px] text-muted">
+              <span>เลือกเอง</span>
+              {(["a", "b"] as const).map((k) => (
+                <label key={k} className="relative size-9 cursor-pointer overflow-hidden rounded-lg border border-line-2" style={{ background: fill[k] }}>
+                  <span className="sr-only">{k === "a" ? "สีบน" : "สีล่าง"}</span>
+                  <input type="color" value={fill[k]} onChange={(e) => setFill({ ...fill, [k]: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
+                </label>
+              ))}
+              <span>บน → ล่าง</span>
+            </div>
+          </>
+        )}
       </fieldset>
       )}
       <div className="flex flex-wrap gap-2">
