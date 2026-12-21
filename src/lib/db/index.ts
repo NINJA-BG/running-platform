@@ -6,3 +6,4 @@ export * from "./runs";
 export * from "./social";
 export * from "./reminders";
 export * from "./crews";
+export * from "./widget";

@@ -34,6 +34,7 @@ export default async function Me({ searchParams }: { searchParams: Promise<{ str
     ["show_on_leaderboard", "แสดงชื่อบน Leaderboard", 'ปิดแล้วจะแสดงเป็น "นักวิ่งไม่ระบุชื่อ"', p.show_on_leaderboard],
     ["trim_route", "ซ่อนช่วงต้นและท้ายเส้นทาง", "ซ่อน 200 ม. แรกและสุดท้ายเมื่อคนอื่นดูเส้นทาง", p.trim_route],
     ["allow_follow", "ให้คนอื่นติดตามได้", "ปิดแล้วจะไม่มีคนติดตามคุณเพิ่ม", p.allow_follow],
+    ["widget_public", "ข้อมูลสำหรับวิดเจต iPhone", p.username ? `เปิดแล้วระยะสัปดาห์นี้และนัดวิ่งถัดไป (ไม่มีสถานที่) อ่านได้จากลิงก์ /api/widget/${p.username}` : "ตั้งชื่อผู้ใช้ก่อน แล้วเปิดเพื่อให้วิดเจตอ่านระยะสัปดาห์นี้และนัดวิ่งถัดไป", p.widget_public ?? false],
   ] as const;
 
   return (

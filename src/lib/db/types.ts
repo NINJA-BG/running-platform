@@ -18,6 +18,8 @@ export type Profile = {
   show_on_leaderboard: boolean;
   trim_route: boolean;
   allow_follow: boolean;
+  /** Opt-in: /api/widget/{username} serves weekly totals and the next run (no places, no routes). */
+  widget_public?: boolean;
   updated_at: string;
 };
 

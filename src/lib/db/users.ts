@@ -46,7 +46,7 @@ export async function profileByUsername(username: string) {
   return u ? getProfile(u.user_id) : null;
 }
 
-export type ProfilePatch = Partial<Pick<Profile, "display_name" | "username" | "gender" | "birth_date" | "city" | "bio" | "weight_kg" | "height_cm" | "avatar_url" | "is_public" | "show_on_leaderboard" | "trim_route" | "allow_follow">>;
+export type ProfilePatch = Partial<Pick<Profile, "display_name" | "username" | "gender" | "birth_date" | "city" | "bio" | "weight_kg" | "height_cm" | "avatar_url" | "is_public" | "show_on_leaderboard" | "trim_route" | "allow_follow" | "widget_public">>;
 
 export async function updateProfile(uid: string, patch: ProfilePatch) {
   const pRef = ref(C.profiles, uid);

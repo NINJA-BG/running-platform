@@ -45,7 +45,7 @@ export async function saveProfile(_: MeState, form: FormData): Promise<MeState> 
   return { ok: "บันทึกโปรไฟล์แล้ว" };
 }
 
-const PRIVACY = ["is_public", "show_on_leaderboard", "trim_route", "allow_follow"] as const;
+const PRIVACY = ["is_public", "show_on_leaderboard", "trim_route", "allow_follow", "widget_public"] as const;
 const PREFS = ["event_open", "due", "invite", "appointment", "follow", "goal", "result", "km_split", "vibrate", "quiet_hours"] as const;
 
 export async function toggleSetting(form: FormData) {
