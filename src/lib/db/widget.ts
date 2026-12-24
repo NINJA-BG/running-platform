@@ -32,9 +32,11 @@ export async function widgetFeed(username: string, nowMs: number) {
   const prev4 = runs.filter((r) => Date.parse(r.started_at) < weekStart).reduce((a, r) => a + r.distance_m, 0) / 4;
   const last = runs[0] ? { at: runs[0].started_at, m: Math.round(runs[0].distance_m), s: Math.round(runs[0].moving_seconds) } : null;
   const appts = await myAppointments(p.id, new Date(nowMs - 2 * 3600e3).toISOString(), new Date(nowMs + 14 * DAY).toISOString());
-  const going = appts
+  const goingAll = appts
     .filter((a) => a.owner_id === p.id || a.my_invite?.status === "accepted")
-    .sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
+    .sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const going = goingAll[0];
+  const urlOf = (a: (typeof goingAll)[number]) => (a.crew_id ? `/app/crews/${a.crew_id}/day/${a.id}` : `/plan/${a.series_id ?? a.id}`);
   return {
     name: p.display_name,
     today: bkkKey(nowMs),
@@ -43,6 +45,8 @@ export async function widgetFeed(username: string, nowMs: number) {
     weekRuns,
     avgWeekM: Math.round(prev4),
     last,
-    next: going ? { title: going.title, at: going.start_at, m: going.target_m ?? null, url: going.crew_id ? `/app/crews/${going.crew_id}/day/${going.id}` : `/plan/${going.series_id ?? going.id}` } : null,
+    next: going ? { title: going.title, at: going.start_at, m: going.target_m ?? null, url: urlOf(going) } : null,
+    // Runs I'm going to in the next 2 weeks (title, time, target), soonest first.
+    upcoming: goingAll.slice(0, 10).map((a) => ({ title: a.title, at: a.start_at, m: a.target_m ?? null, url: urlOf(a) })),
   };
 }
