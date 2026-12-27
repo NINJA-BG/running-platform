@@ -513,3 +513,15 @@ export async function deleteGroupPhoto(actor: Actor, photoId: string) {
 }
 
 export type { EventDoc };
+
+/** Routes of these runs as [lng, lat] lines, as the viewer may see them (privacy trims apply). */
+export async function routesFor(actor: Actor, items: { user_id: string; name: string; session_id: string }[]) {
+  const out: { user_id: string; name: string; route: [number, number][] }[] = [];
+  for (const it of items.slice(0, 12)) {
+    const s = await getSession(it.session_id);
+    if (!s) continue;
+    const line = await sessionRouteFor(actor, s).catch(() => null);
+    if (line && line.length > 1) out.push({ user_id: it.user_id, name: it.name, route: line.map((p) => [p.lng, p.lat]) });
+  }
+  return out;
+}

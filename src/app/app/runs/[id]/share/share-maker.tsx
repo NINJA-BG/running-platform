@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { GRADIENTS, INKS, SOLIDS, cssFill, type Fill } from "@/lib/share-bg";
 import { MAP_BOX, H, TEAM_TEMPLATES, W, availableTemplates, drawTeam, drawTemplate, type DrawOpts, type Lang, type ShareGroup, type ShareRun, type TeamId, type TemplateId } from "@/lib/share-templates";
-import { fitMap, tileUrl, type LngLat, type MapTone } from "@/lib/map-tiles";
+import { drawTile, fitMap, tileUrl, type LngLat, type MapTone } from "@/lib/map-tiles";
 
 // Draws the map tiles behind a run once, so redraws (toggles) don't refetch.
 async function loadMap(route: LngLat[], tone: MapTone): Promise<HTMLCanvasElement | null> {
@@ -15,7 +15,7 @@ async function loadMap(route: LngLat[], tone: MapTone): Promise<HTMLCanvasElemen
   const got = await Promise.all(fit.tiles.map((t) => new Promise<boolean>((res) => {
     const im = new Image();
     im.crossOrigin = "anonymous";
-    im.onload = () => { ctx.drawImage(im, t.dx, t.dy, 512, 512); res(true); };
+    im.onload = () => { drawTile(ctx, im, t.dx, t.dy, tone); res(true); };
     im.onerror = () => res(false);
     im.src = tileUrl(tone, fit.z, t.x, t.y);
   })));

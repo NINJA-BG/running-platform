@@ -17,6 +17,6 @@ describe("map tiles", () => {
   });
   it("mercator and urls", () => {
     expect(worldPx([0, 0], 0)).toEqual([256, 256]);
-    expect(tileUrl("dark", 15, 3, 4)).toBe("https://d.basemaps.cartocdn.com/dark_all/15/3/4@2x.png");
+    expect(tileUrl("dark", 15, 3, 4)).toBe("https://tile.openstreetmap.org/15/3/4.png");
   });
 });

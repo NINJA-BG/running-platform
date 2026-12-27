@@ -42,8 +42,17 @@ export function fitMap(route: LngLat[], canvas: { width: number; height: number 
 }
 
 export type MapTone = "dark" | "light";
-export function tileUrl(tone: MapTone, z: number, x: number, y: number) {
-  const style = tone === "dark" ? "dark_all" : "rastertiles/voyager";
-  return `https://${"abcd"[(x + y) % 4]}.basemaps.cartocdn.com/${style}/${z}/${x}/${y}@2x.png`;
+// OpenStreetMap's own tiles (256 px, CORS-enabled, credit required). CARTO's free basemaps now
+// stamp "API KEY REQUIRED" on every tile, so they are not used.
+export function tileUrl(_tone: MapTone, z: number, x: number, y: number) {
+  return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 }
-export const MAP_CREDIT = "© OpenStreetMap © CARTO";
+/** Draws one tile into its 512 px slot; the dark tone is the light map inverted to a night look. */
+export function drawTile(ctx: CanvasRenderingContext2D, im: CanvasImageSource, dx: number, dy: number, tone: MapTone) {
+  ctx.save();
+  if (tone === "dark") ctx.filter = "invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.6)";
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(im, dx, dy, TILE, TILE);
+  ctx.restore();
+}
+export const MAP_CREDIT = "© OpenStreetMap contributors";

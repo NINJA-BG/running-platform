@@ -6,13 +6,19 @@ import { decode } from "@/lib/upload-client";
 import { friendlyError } from "@/lib/errors";
 import { Alert, Avatar } from "@/components/ui";
 import { drawBadge, initialOf } from "@/lib/share-templates";
+import { drawTile, fitMap, tileUrl, MAP_CREDIT } from "@/lib/map-tiles";
 
 type Member = { id: string; name: string; avatar: string | null; distanceM: number; seconds: number; finished: boolean };
 /** x,y: the face (where you tapped); lx,ly: where its stat label sits. All 0..1 of the photo. */
 type Tag = { user_id: string; x: number; y: number; lx: number; ly: number };
 type Layout = "band" | "board" | "overlay" | "clean";
 type LabelStyle = "dark" | "lime" | "text";
-type Opts = { layout: Layout; label: LabelStyle; name: boolean; time: boolean };
+type MapMode = "route" | "map";
+type CardShow = "me" | "group" | "both" | "none";
+type Opts = { layout: Layout; label: LabelStyle; name: boolean; time: boolean; map: MapMode; card: CardShow; routeOf: string | null };
+type RouteLine = { user_id: string; name: string; route: [number, number][] };
+const CW = 340, MH = 250, CH = MH + 112;
+type Card = { lines: [number, number][][]; hi: number; title: string; stats: [string, string][]; tiles: HTMLCanvasElement | null };
 type Box = { user_id: string; x: number; y: number; w: number; h: number };
 
 const W = 1080;
@@ -58,6 +64,81 @@ function geom(img: HTMLImageElement) {
   return { ph, srcH, sy, toY: (y: number) => ((y * img.naturalHeight - sy) / srcH) * ph, fromY: (py: number) => ((py / ph) * srcH + sy) / img.naturalHeight };
 }
 
+const fitBox = (pts: [number, number][]) => fitMap(pts, { width: CW, height: MH }, { cx: CW / 2, cy: MH / 2, w: CW * 0.8, h: MH * 0.74 });
+
+/** Map tiles (dark) behind these routes, drawn once per card. */
+async function miniMap(lines: [number, number][][]): Promise<HTMLCanvasElement | null> {
+  const c = document.createElement("canvas");
+  c.width = CW; c.height = MH;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#1b1d1c"; g.fillRect(0, 0, CW, MH);
+  const fit = fitBox(lines.flat());
+  const ok = await Promise.all(fit.tiles.map((t) => new Promise<boolean>((res) => {
+    const im = new Image(); im.crossOrigin = "anonymous";
+    im.onload = () => { drawTile(g, im, t.dx, t.dy, "dark"); res(true); };
+    im.onerror = () => res(false);
+    im.src = tileUrl("dark", fit.z, t.x, t.y);
+  })));
+  return ok.some(Boolean) ? c : null;
+}
+
+/** A card like the personal share: the map (or the route shape) on top, distance, pace and time under it. */
+function drawCard(g: CanvasRenderingContext2D, x: number, y: number, card: Card, mode: MapMode) {
+  const all = card.lines.flat();
+  g.save();
+  g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 22;
+  rr(g, x, y, CW, CH, 30); g.fillStyle = "rgba(11,13,12,.86)"; g.fill();
+  g.shadowBlur = 0;
+  g.clip();
+  let proj: (p: [number, number]) => [number, number];
+  if (mode === "map") {
+    g.fillStyle = "#1b1d1c"; g.fillRect(x, y, CW, MH);
+    if (card.tiles) g.drawImage(card.tiles, x, y);
+    const fit = fitBox(all);
+    proj = (p) => { const [a, b] = fit.project(p); return [x + a, y + b]; };
+    const fade = g.createLinearGradient(0, y + MH - 70, 0, y + MH);
+    fade.addColorStop(0, "rgba(11,13,12,0)"); fade.addColorStop(1, "rgba(11,13,12,.86)");
+    g.fillStyle = fade; g.fillRect(x, y + MH - 70, CW, 70);
+  } else {
+    const lats = all.map((p) => p[1]), lngs = all.map((p) => p[0]);
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+    const k = Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
+    const rw = Math.max((maxLng - minLng) * k, 1e-6), rh = Math.max(maxLat - minLat, 1e-6);
+    const sc = Math.min((CW * 0.74) / rw, (MH * 0.72) / rh);
+    const ox = x + CW / 2 - (rw * sc) / 2, oy = y + MH / 2 + 8 + (rh * sc) / 2;
+    proj = (p) => [ox + (p[0] - minLng) * k * sc, oy - (p[1] - minLat) * sc];
+  }
+  g.lineJoin = "round"; g.lineCap = "round";
+  const order = card.lines.map((_, i) => i).filter((i) => i !== card.hi).concat(card.hi >= 0 ? [card.hi] : []);
+  for (const i of order) {
+    const pts = card.lines[i].map(proj);
+    const top = card.hi < 0 || i === card.hi;
+    g.beginPath(); pts.forEach(([a, b], j) => (j ? g.lineTo(a, b) : g.moveTo(a, b)));
+    if (mode === "map") { g.strokeStyle = "rgba(0,0,0,.5)"; g.lineWidth = top ? 13 : 9; g.stroke(); }
+    g.strokeStyle = top ? LIME : "rgba(244,246,242,.55)"; g.lineWidth = top ? 7 : 4; g.stroke();
+    if (top && card.hi >= 0) {
+      const dot = ([a, b]: [number, number], f: string) => { g.beginPath(); g.arc(a, b, 8, 0, Math.PI * 2); g.fillStyle = f; g.fill(); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); };
+      dot(pts[0], "#2fbf71"); dot(pts[pts.length - 1], "#ef4444");
+    }
+  }
+  // title pill
+  g.font = font(700, 22);
+  const tw = g.measureText(card.title).width + 28;
+  rr(g, x + 16, y + 16, tw, 40, 20); g.fillStyle = "rgba(11,13,12,.72)"; g.fill();
+  g.fillStyle = PAPER; g.textAlign = "left"; g.fillText(card.title, x + 30, y + 44);
+  if (mode === "map" && card.tiles) { g.fillStyle = "rgba(255,255,255,.7)"; g.font = "500 13px sans-serif"; g.textAlign = "right"; g.fillText(MAP_CREDIT, x + CW - 14, y + MH - 10); }
+  // stats
+  const cw = CW / 3;
+  card.stats.forEach(([label, value], i) => {
+    const cx = x + cw * i + cw / 2;
+    g.textAlign = "center";
+    g.fillStyle = MUTED; g.font = font(600, 20); g.fillText(label, cx, y + MH + 38);
+    g.fillStyle = i === 0 ? LIME : PAPER; g.font = font(800, value.length > 6 ? 26 : 32); g.fillText(value, cx, y + MH + 80);
+  });
+  g.restore();
+  g.textAlign = "left";
+}
+
 /** The crew's logo in a rounded square (its first letter while loading or with none). */
 function square(g: CanvasRenderingContext2D, im: HTMLImageElement | null, name: string, x: number, y: number, size: number) {
   g.save();
@@ -74,7 +155,7 @@ function square(g: CanvasRenderingContext2D, im: HTMLImageElement | null, name: 
 }
 
 // Draws the picture: photo, each tagged person's distance and pace where its label was dragged, and the chosen layout.
-function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members: Member[], o: Opts, groupName: string, dateTxt: string, logoImg: HTMLImageElement | null, hasLogo: boolean): Box[] {
+function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members: Member[], o: Opts, groupName: string, dateTxt: string, logoImg: HTMLImageElement | null, hasLogo: boolean, cards: Card[]): Box[] {
   const { ph, srcH, sy, toY } = geom(img);
   const fin = members.filter((m) => m.finished).sort((a, b) => b.distanceM - a.distanceM);
   const rows = Math.min(fin.length, 10);
@@ -89,6 +170,12 @@ function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members:
     const gr = g.createLinearGradient(0, ph - 360, 0, ph);
     gr.addColorStop(0, "rgba(5,7,6,0)"); gr.addColorStop(1, "rgba(5,7,6,.88)");
     g.fillStyle = gr; g.fillRect(0, ph - 360, W, 360);
+  }
+
+  if (cards.length === 1) drawCard(g, W - CW - 36, 36, cards[0], o.map);
+  else if (cards.length === 2) {
+    if (ph >= 2 * CH + 110) { drawCard(g, W - CW - 36, 36, cards[0], o.map); drawCard(g, W - CW - 36, 56 + CH, cards[1], o.map); }
+    else { drawCard(g, 36, 36, cards[1], o.map); drawCard(g, W - CW - 36, 36, cards[0], o.map); }
   }
 
   const boxes: Box[] = [];
@@ -174,11 +261,27 @@ const LAYOUTS: [Layout, string][] = [["band", "แถบสรุปล่าง
 const LABELS: [LabelStyle, string][] = [["dark", "ป้ายเข้ม"], ["lime", "ป้ายเขียว"], ["text", "ตัวหนังสือ"]];
 
 
-export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, doneUrl, logoUrl }: { groupId: string; groupName: string; startAt: string; members: Member[]; uploadUrl?: string; doneUrl?: string; logoUrl?: string | null }) {
+export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, doneUrl, logoUrl, routes = [], meId }: { groupId: string; groupName: string; startAt: string; members: Member[]; uploadUrl?: string; doneUrl?: string; logoUrl?: string | null; routes?: RouteLine[]; meId?: string }) {
   const router = useRouter();
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [tags, setTags] = useState<Tag[]>([]);
-  const [opts, setOpts] = useState<Opts>({ layout: "band", label: "dark", name: true, time: false });
+  const firstRoute = routes.find((r) => r.user_id === meId) ?? routes[0] ?? null;
+  const [opts, setOpts] = useState<Opts>({ layout: "band", label: "dark", name: true, time: false, map: "map", card: firstRoute ? (routes.length > 1 ? "both" : "me") : "none", routeOf: firstRoute?.user_id ?? null });
+  const [tiles, setTiles] = useState<Record<string, HTMLCanvasElement | "failed">>({});
+  const tileOf = (k: string) => (tiles[k] && tiles[k] !== "failed" ? (tiles[k] as HTMLCanvasElement) : null);
+  const mine = routes.find((r) => r.user_id === opts.routeOf) ?? null;
+  const cards: Card[] = [];
+  if (mine && (opts.card === "me" || opts.card === "both")) {
+    const m = members.find((x) => x.id === mine.user_id);
+    cards.push({ lines: [mine.route], hi: 0, title: mine.user_id === meId ? "ของฉัน" : mine.name, tiles: tileOf(mine.user_id),
+      stats: [["ระยะ", m ? `${kmTxt(m.distanceM)} กม.` : "–"], ["เพซ", m ? paceTxt(m.distanceM, m.seconds) : "–"], ["เวลา", m ? timeTxt(m.seconds) : "–"]] });
+  }
+  if (routes.length && (opts.card === "group" || opts.card === "both")) {
+    const fin = members.filter((x) => x.finished);
+    const dist = fin.reduce((a, x) => a + x.distanceM, 0), secs = fin.reduce((a, x) => a + x.seconds, 0);
+    cards.push({ lines: routes.map((r) => r.route), hi: -1, title: `ทั้งแก๊ง · ${fin.length} คน`, tiles: tileOf("group"),
+      stats: [["รวม", `${(dist / 1000).toFixed(1)} กม.`], ["เพซเฉลี่ย", paceTxt(dist, secs)], ["นักวิ่ง", `${fin.length} คน`]] });
+  }
   const [pick, setPick] = useState<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = useState<null | "load" | "save" | "share">(null);
   const [error, setError] = useState<string | null>(null);
@@ -199,8 +302,18 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
   }, [logoUrl]);
   const hasLogo = Boolean(logoUrl) && showLogo;
   useEffect(() => {
-    if (img && canvas.current && ready) boxes.current = draw(canvas.current, img, tags, members, opts, groupName, dateTxt, logo, hasLogo);
-  }, [img, tags, members, opts, groupName, dateTxt, ready, logo, hasLogo]);
+    if (opts.map !== "map") return;
+    const want: [string, [number, number][][]][] = [];
+    if (mine && (opts.card === "me" || opts.card === "both") && !tiles[mine.user_id]) want.push([mine.user_id, [mine.route]]);
+    if (routes.length && (opts.card === "group" || opts.card === "both") && !tiles.group) want.push(["group", routes.map((r) => r.route)]);
+    if (!want.length) return;
+    let live = true;
+    for (const [k, lines] of want) miniMap(lines).then((c) => { if (live) setTiles((x) => ({ ...x, [k]: c ?? "failed" })); });
+    return () => { live = false; };
+  }, [opts.map, opts.card, mine, routes, tiles]);
+  useEffect(() => {
+    if (img && canvas.current && ready) boxes.current = draw(canvas.current, img, tags, members, opts, groupName, dateTxt, logo, hasLogo, cards);
+  });
 
   async function choose(f?: File) {
     if (!f) return;
@@ -331,6 +444,20 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
           <fieldset>
             <legend className="mb-2 text-[13px] font-semibold">รูปแบบภาพรวมแก๊ง</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{LAYOUTS.map(([k, l]) => <button key={k} type="button" aria-pressed={opts.layout === k} onClick={() => setOpts((o) => ({ ...o, layout: k }))} className={chip(opts.layout === k)}>{l}</button>)}</div>
+          </fieldset>
+          <fieldset>
+            <legend className="mb-2 text-[13px] font-semibold">การ์ดแผนที่ + ข้อมูล</legend>
+            {routes.length === 0 ? <p className="text-xs text-muted">ยังไม่มีเส้นทาง GPS ของการวิ่งในวันนี้</p> : (
+              <>
+                <div className="grid grid-cols-4 gap-2">{([["me", "ส่วนตัว"], ["group", "กลุ่ม"], ["both", "ทั้งคู่"], ["none", "ไม่ใส่"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={opts.card === k} onClick={() => setOpts((o) => ({ ...o, card: k }))} className={chip(opts.card === k)}>{l}</button>)}</div>
+                {opts.card !== "none" && <div className="mt-2 grid grid-cols-2 gap-2">{([["map", "แผนที่จริง"], ["route", "เส้นทางอย่างเดียว"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={opts.map === k} onClick={() => setOpts((o) => ({ ...o, map: k }))} className={chip(opts.map === k)}>{l}</button>)}</div>}
+                {routes.length > 1 && (opts.card === "me" || opts.card === "both") && (
+                  <div className="-mx-5 mt-2 flex gap-2 overflow-x-auto px-5 pb-1">
+                    {routes.map((r) => <button key={r.user_id} type="button" aria-pressed={opts.routeOf === r.user_id} onClick={() => setOpts((o) => ({ ...o, routeOf: r.user_id }))} className={`min-h-9 shrink-0 rounded-full border px-3 text-[13px] ${opts.routeOf === r.user_id ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-muted"}`}>{r.user_id === meId ? "ของฉัน" : r.name}</button>)}
+                  </div>
+                )}
+              </>
+            )}
           </fieldset>
           <fieldset>
             <legend className="mb-2 text-[13px] font-semibold">ป้ายผลวิ่ง</legend>
