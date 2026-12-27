@@ -38,7 +38,7 @@ describe("PATRUNNING races", () => {
     expect((await dbm.listNotifications("rf")).length).toBe(0); // first import is not news
     expect((await dbm.syncRaces(now + 3600e3, { fetcher: first as unknown as typeof fetch })).ran).toBe(false);
 
-    const later = vi.fn(async () => page([raw(400, "2027-01-20"), raw(100, "2027-02-01", { title: "เปลี่ยนชื่อ" })]));
+    const later = vi.fn(async (_url: string) => page([raw(400, "2027-01-20"), raw(100, "2027-02-01", { title: "เปลี่ยนชื่อ" })]));
     const b = await dbm.syncRaces(now + 7 * 3600e3, { fetcher: later as unknown as typeof fetch });
     expect(b).toMatchObject({ added: 1, updated: 1 });
     expect(String(later.mock.calls[0][0])).toContain("modified_since=");
