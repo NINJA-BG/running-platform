@@ -9,7 +9,7 @@ import { absoluteUrl } from "@/lib/qr";
 export async function GET(req: NextRequest) {
   const actor = await apiActor();
   if (!actor) return NextResponse.redirect(new URL("/login?next=/app/me", req.url));
-  if (!stravaConfigured()) return NextResponse.redirect(new URL("/app/me?strava=not_configured", req.url));
+  if (!stravaConfigured()) return NextResponse.redirect(new URL("/app/me/connections?strava=not_configured", req.url));
   const state = randomBytes(16).toString("hex");
   const res = NextResponse.redirect(authorizeUrl(await absoluteUrl("/api/strava/callback"), state));
   res.cookies.set("strava_state", state, { httpOnly: true, secure: true, sameSite: "lax", path: "/api/strava", maxAge: 600 });

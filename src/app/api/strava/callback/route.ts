@@ -7,7 +7,7 @@ import { connect, syncUser } from "@/lib/strava";
 export async function GET(req: NextRequest) {
   const u = req.nextUrl;
   const back = (q: string) => {
-    const r = NextResponse.redirect(new URL(`/app/me?strava=${q}#strava`, req.url));
+    const r = NextResponse.redirect(new URL(`/app/me/connections?strava=${q}`, req.url));
     r.cookies.delete({ name: "strava_state", path: "/api/strava" });
     return r;
   };
