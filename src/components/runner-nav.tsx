@@ -35,7 +35,8 @@ export function RunnerSideNav({ orgs, isAdmin }: { orgs: { id: string; name: str
     { href: "/app/calendar", label: "ปฏิทิน", icon: null },
     { href: "/app/friends", label: "เพื่อน", icon: null },
     { href: "/app/notifications", label: "แจ้งเตือน", icon: null },
-    { href: "/events", label: "งานวิ่ง (อีเวนต์)", icon: null },
+    { href: "/races", label: "งานวิ่งทั่วไทย", icon: null },
+    { href: "/events", label: "กิจกรรมใน Wing", icon: null },
     { href: "/app/my-events", label: "งานที่สมัคร", icon: null },
     { href: "/app/groups", label: "วิ่งกลุ่มครั้งเดียว", icon: null },
   ];

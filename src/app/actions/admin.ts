@@ -92,3 +92,18 @@ export async function enableStravaWebhook() {
   revalidatePath(backTo);
   back(backTo, "ok", "เปิดซิงก์อัตโนมัติกับ Strava แล้ว");
 }
+
+// Pull the PATRUNNING race calendar now (admins only).
+export async function syncRacesNow() {
+  const { actor } = await me("/races");
+  if (actor.role !== "admin") back("/races", "error", "เฉพาะแอดมิน");
+  try {
+    const r = await db.syncRaces(Date.now(), { force: true });
+    revalidatePath("/races");
+    back("/races", "ok", r.ran ? `ซิงก์แล้ว: ใหม่ ${r.added} · อัปเดต ${r.updated}` : "ซิงก์แล้ว");
+  } catch (e) {
+    if ((e as { digest?: string }).digest?.startsWith("NEXT_REDIRECT")) throw e;
+    console.error(e);
+    back("/races", "error", "ดึงข้อมูลจาก PATRUNNING ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง");
+  }
+}

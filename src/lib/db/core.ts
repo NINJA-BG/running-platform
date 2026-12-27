@@ -34,6 +34,7 @@ export const C = {
   audit: "audit_logs",
   meta: "meta",
   crews: "crews",
+  races: "races",
   crewMembers: "crew_members",
   groupPhotos: "group_photos",
   stravaLinks: "strava_links",

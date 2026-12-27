@@ -178,5 +178,8 @@ export async function tick(now = Date.now(), everyMs = 55e3) {
   if (!got) return { ran: false as const };
   const statuses = await refreshEventStatuses(now);
   const reminders = await sendReminders(now);
-  return { ran: true as const, statuses, reminders };
+  // The Thai race calendar: syncRaces itself runs at most every 6 hours.
+  const { syncRaces } = await import("./races");
+  const races = await syncRaces(now).catch((e) => { console.error("race sync", e); return null; });
+  return { ran: true as const, statuses, reminders, races };
 }

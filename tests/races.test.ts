@@ -1,0 +1,56 @@
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+import { FakeDb } from "./fake-firestore";
+import { setTestDb } from "@/lib/firebase/admin";
+import * as dbm from "@/lib/db";
+
+const fake = new FakeDb();
+setTestDb(fake);
+
+const raw = (id: number, start: string, extra: Record<string, unknown> = {}) => ({
+  id, title: `งานวิ่ง ${id}`, url: `https://patrunning.com/events/r${id}/`, start_date: start, end_date: start,
+  venue: "สวนลุมพินี", province: { id: 1, slug: "bangkok", name: "กรุงเทพมหานคร" }, types: [{ slug: "event-run" }],
+  is_free: false, is_trail: false, register_url: "https://reg.example.com/x", distances: "5K / 10K", contact: "0812345678",
+  organizer: "ผู้จัด", image: "https://patrunning.com/wp-content/uploads/a.webp", modified: `2026-12-2${id % 10}T00:00:00+00:00`,
+  registration: { status: "open", close_date: "2027-01-01" }, distances_km: [5, 10], ...extra,
+});
+
+describe("PATRUNNING races", () => {
+  it("maps fields, drops phone numbers and bad links", () => {
+    const r = dbm.toRace(raw(1, "2027-01-10", { register_url: "javascript:alert(1)" }), "2026-12-27T00:00:00Z")!;
+    expect(r.title).toBe("งานวิ่ง 1");
+    expect(r.province).toBe("กรุงเทพมหานคร");
+    expect(r.register_url).toBeNull();
+    expect(JSON.stringify(r)).not.toContain("0812345678");
+    expect(dbm.toRace({ id: 2, title: "x" }, "now")).toBeNull();
+  });
+
+  it("syncs pages, then only changes; notifies opted-in runners of later additions", async () => {
+    await dbm.ensureUser("rf", "rf@x.th", "fan");
+    await fake.doc("prefs/rf").set({ race_new: true }, { merge: true });
+    const calls: string[] = [];
+    const page = (rows: unknown[]) => ({ ok: true, status: 200, json: async () => rows });
+    const first = vi.fn(async (url: string) => { calls.push(url); return /[?&]page=1(&|$)/.test(url) ? page(Array.from({ length: 100 }, (_, i) => raw(100 + i, "2027-02-01"))) : page([raw(300, "2027-03-05", { is_trail: true, distances_km: [21] })]); });
+    const now = Date.parse("2026-12-27T03:00:00Z");
+    const a = await dbm.syncRaces(now, { fetcher: first as unknown as typeof fetch });
+    expect(a).toMatchObject({ ran: true, added: 101 });
+    expect(calls[0]).not.toContain("modified_since");
+    expect((await dbm.listNotifications("rf")).length).toBe(0); // first import is not news
+    expect((await dbm.syncRaces(now + 3600e3, { fetcher: first as unknown as typeof fetch })).ran).toBe(false);
+
+    const later = vi.fn(async () => page([raw(400, "2027-01-20"), raw(100, "2027-02-01", { title: "เปลี่ยนชื่อ" })]));
+    const b = await dbm.syncRaces(now + 7 * 3600e3, { fetcher: later as unknown as typeof fetch });
+    expect(b).toMatchObject({ added: 1, updated: 1 });
+    expect(String(later.mock.calls[0][0])).toContain("modified_since=");
+    expect((await dbm.listNotifications("rf"))[0].title).toBe("มีงานวิ่งใหม่ 1 งาน");
+    expect((await dbm.getRace("patrunning-100"))!.title).toBe("เปลี่ยนชื่อ");
+
+    const all = await dbm.listRaces({}, now);
+    expect(all.total).toBe(102);
+    expect(all.races[0].source_id).toBe(400);
+    expect((await dbm.listRaces({ distance: "trail" }, now)).races.map((r) => r.source_id)).toEqual([300]);
+    expect((await dbm.listRaces({ distance: "half" }, now)).total).toBe(1);
+    expect((await dbm.listRaces({ month: "2027-01" }, now)).total).toBe(1);
+    expect(all.provinces).toEqual([["bangkok", "กรุงเทพมหานคร"]]);
+  });
+});

@@ -46,6 +46,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
           <p className="text-sm text-muted">สมัครฟรีทุกงาน</p>
           <h1 className="font-display text-3xl font-semibold">กิจกรรม</h1>
         </div>
+        <Link href="/races" className="flex items-center justify-between rounded-2xl border border-line bg-card px-4 py-3">
+          <span><span className="block font-semibold">งานวิ่งทั่วไทย</span><span className="text-sm text-muted">ปฏิทินงานวิ่งทั่วประเทศจาก PATRUNNING</span></span>
+          <span className="text-lime" aria-hidden="true">›</span>
+        </Link>
         <form className="flex gap-2" role="search">
           <input type="hidden" name="type" value={type} />
           <label className="sr-only" htmlFor="q">ค้นหากิจกรรม</label>
