@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { GRADIENTS, INKS, SOLIDS, cssFill, type Fill } from "@/lib/share-bg";
-import { MAP_BOX, H, W, availableTemplates, drawGroup, drawTemplate, type DrawOpts, type Lang, type ShareGroup, type ShareRun, type TemplateId } from "@/lib/share-templates";
+import { MAP_BOX, H, TEAM_TEMPLATES, W, availableTemplates, drawTeam, drawTemplate, type DrawOpts, type Lang, type ShareGroup, type ShareRun, type TeamId, type TemplateId } from "@/lib/share-templates";
 import { fitMap, tileUrl, type LngLat, type MapTone } from "@/lib/map-tiles";
 
 // Draws the map tiles behind a run once, so redraws (toggles) don't refetch.
@@ -22,24 +22,22 @@ async function loadMap(route: LngLat[], tone: MapTone): Promise<HTMLCanvasElemen
   return got.some(Boolean) ? c : null;
 }
 
-function paint(c: HTMLCanvasElement | null, run: ShareRun, group: ShareGroup | null, id: TemplateId, opts: DrawOpts, route: boolean) {
+type AnyId = TemplateId | TeamId;
+const isTeam = (id: AnyId): id is TeamId => id.startsWith("team");
+function paint(c: HTMLCanvasElement | null, run: ShareRun, group: ShareGroup | null, id: AnyId, opts: DrawOpts, logoImg: CanvasImageSource | null) {
   if (!c) return;
   const ctx = c.getContext("2d")!;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (group) drawGroup(ctx, run, group, { ...opts, route });
-  else drawTemplate(ctx, id, run, opts);
+  ctx.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+  if (group && isTeam(id)) drawTeam(ctx, id, run, group, { ...opts, logoImg });
+  else if (!isTeam(id)) drawTemplate(ctx, id, run, opts);
 }
 
 const TW = 216, TH = 384; // thumbnail size (1/5)
 
-function Thumb({ id, label, run, opts, on, onPick, ready, checker }: { id: TemplateId; label: string; run: ShareRun; opts: DrawOpts; on: boolean; onPick: () => void; ready: boolean; checker: boolean }) {
+function Thumb({ id, label, run, group, logoImg, opts, on, onPick, ready, checker }: { id: AnyId; label: string; run: ShareRun; group: ShareGroup | null; logoImg: CanvasImageSource | null; opts: DrawOpts; on: boolean; onPick: () => void; ready: boolean; checker: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const c = ref.current;
-    if (!c || !ready) return;
-    const ctx = c.getContext("2d")!;
-    ctx.setTransform(TW / W, 0, 0, TH / H, 0, 0);
-    drawTemplate(ctx, id, run, opts);
+    if (ready) paint(ref.current, run, group, id, opts, logoImg);
   });
   return (
     <button type="button" onClick={onPick} aria-pressed={on} aria-label={label} className="flex shrink-0 flex-col items-center gap-1.5">
@@ -69,7 +67,13 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
   const [tone, setTone] = useState<MapTone>("dark");
   const [maps, setMaps] = useState<Partial<Record<MapTone, HTMLCanvasElement | "failed">>>({});
   const meta = templates.find((x) => x.id === tpl) ?? templates[0];
-  const onMap = src === "me" && tpl === "map";
+  const teamTemplates = TEAM_TEMPLATES.filter((x) => !x.needsRoute || hasRoute);
+  const [teamTpl, setTeamTpl] = useState<TeamId>(teamTemplates[0].id);
+  const [badgeOn, setBadgeOn] = useState(Boolean(group?.crew));
+  const [logoImg, setLogoImg] = useState<HTMLImageElement | null>(null);
+  const team = src === "group" && group ? group : null;
+  const curId: AnyId = team ? teamTpl : meta.id;
+  const onMap = team ? teamTpl === "teamMap" : tpl === "map";
   const mapImg = maps[tone];
 
   useEffect(() => {
@@ -80,15 +84,22 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
   }, [hasRoute, tone, maps, run.route]);
 
   useEffect(() => {
+    if (!group?.logo) return;
+    const im = new Image();
+    im.onload = () => setLogoImg(im);
+    im.src = group.logo;
+  }, [group?.logo]);
+
+  useEffect(() => {
     Promise.all([document.fonts.load("italic 800 80px Kanit"), document.fonts.load("700 60px Kanit"), document.fonts.load("600 60px Kanit"), document.fonts.load("500 40px 'IBM Plex Sans Thai'"), document.fonts.load("600 40px 'IBM Plex Sans Thai'")])
       .catch(() => {}).finally(() => setReady(true));
   }, []);
 
-  const opts: DrawOpts = { fill, routeColor, numColor, lang, pace: show.pace, caption: show.caption, mapImg: mapImg && mapImg !== "failed" ? mapImg : null };
-  const groupArg = src === "group" ? group : null;
-  const draw = () => paint(canvas.current, run, groupArg, meta.id, opts, show.route);
+  const opts: DrawOpts = { fill, routeColor, numColor, lang, pace: show.pace, caption: show.caption, mapImg: mapImg && mapImg !== "failed" ? mapImg : null,
+    badge: !team && group && badgeOn ? { name: group.name, img: logoImg } : null };
+  const draw = () => paint(canvas.current, run, team, curId, opts, logoImg);
   useEffect(() => {
-    if (ready) paint(canvas.current, run, groupArg, meta.id, opts, show.route);
+    if (ready) paint(canvas.current, run, team, curId, opts, logoImg);
   });
 
   const fileName = `${src === "group" ? "group-run" : "run"}-${new Date(run.startedAt).toISOString().slice(0, 10)}.png`;
@@ -129,11 +140,11 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
   }
 
   const chip = (on: boolean) => `min-h-11 rounded-xl border-[1.5px] px-3 text-[13px] font-semibold ${on ? "border-lime bg-lime-soft text-lime" : "border-line-2"}`;
-  const isGroup = src === "group" && group;
-  const usesRoute = isGroup ? show.route : Boolean(meta.route);
+  const isGroup = Boolean(team);
+  const usesRoute = isGroup ? teamTpl !== "teamBoard" : Boolean(meta.route);
   const usesNumbers = isGroup ? true : Boolean(meta.numbers);
   const toggles = (isGroup
-    ? [["route", "เส้นทาง"], ["pace", "เพซ"], ["caption", "ชื่องาน / กลุ่ม"]]
+    ? [["pace", "เพซ"]]
     : [...(meta.numbers && meta.id !== "splits" && meta.id !== "start" && meta.id !== "place" ? [["pace", "เพซ"]] : []), ...(meta.caption ? [["caption", "ชื่อกิจกรรม"]] : [])]) as ["route" | "pace" | "caption", string][];
 
   return (
@@ -141,7 +152,7 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
       {group && (
         <div role="group" aria-label="ข้อมูลที่แชร์" className="grid grid-cols-2 gap-1 rounded-xl bg-card p-1">
           {(["me", "group"] as const).map((k) => (
-            <button key={k} type="button" aria-pressed={src === k} onClick={() => setSrc(k)} className={`h-10 rounded-lg text-[13px] ${src === k ? "bg-lime font-semibold text-ink" : "text-muted"}`}>{k === "me" ? "ผลของฉัน" : "สรุปกลุ่ม"}</button>
+            <button key={k} type="button" aria-pressed={src === k} onClick={() => setSrc(k)} className={`h-10 rounded-lg text-[13px] ${src === k ? "bg-lime font-semibold text-ink" : "text-muted"}`}>{k === "me" ? "ผลของฉัน" : group.crew ? "ภาพรวมแก๊ง" : "สรุปกลุ่ม"}</button>
           ))}
         </div>
       )}
@@ -153,11 +164,22 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
         {onMap ? (mapImg === "failed" ? "โหลดแผนที่ไม่ได้ตอนนี้ ภาพจะมีแค่เส้นทางบนพื้นเข้ม" : "แผนที่จริงจาก OpenStreetMap พร้อมเส้นทางและข้อมูล") : clear ? "ลายตารางคือส่วนโปร่งใส วางทับรูปใน Story ได้" : "สีตัวอักษรอัตโนมัติจะปรับให้อ่านง่ายบนพื้นหลัง"}
       </p>
 
+      {isGroup && group && (
+        <section aria-label="เลือกแบบ">
+          <h2 className="mb-2 text-[13px] font-semibold">เลือกแบบ{group.crew ? "ภาพรวมแก๊ง" : "สรุปกลุ่ม"}</h2>
+          <div className="-mx-5 flex gap-2.5 overflow-x-auto px-5 pb-1">
+            {teamTemplates.map((x) => <Thumb key={x.id} id={x.id} label={x.label} run={run} group={group} logoImg={logoImg} opts={opts} on={teamTpl === x.id} onPick={() => setTeamTpl(x.id)} ready={ready} checker={clear && x.id !== "teamMap"} />)}
+          </div>
+        </section>
+      )}
+      {!isGroup && group && (
+        <button type="button" aria-pressed={badgeOn} onClick={() => setBadgeOn((v) => !v)} className={`min-h-10 w-fit rounded-full border px-4 text-[13px] ${badgeOn ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-muted"}`}>{badgeOn ? "✓ " : ""}ใส่โลโก้{group.crew ? "แก๊ง" : "กลุ่ม"} {group.name}</button>
+      )}
       {!isGroup && (
         <section aria-label="เลือกแบบ">
           <h2 className="mb-2 text-[13px] font-semibold">เลือกแบบ <span className="font-normal text-muted">({templates.length} แบบ)</span></h2>
           <div className="-mx-5 flex gap-2.5 overflow-x-auto px-5 pb-1">
-            {templates.map((x) => <Thumb key={x.id} id={x.id} label={x.label} run={run} opts={opts} on={meta.id === x.id} onPick={() => setTpl(x.id)} ready={ready} checker={clear && x.id !== "map"} />)}
+            {templates.map((x) => <Thumb key={x.id} id={x.id} label={x.label} run={run} group={null} logoImg={logoImg} opts={opts} on={meta.id === x.id} onPick={() => setTpl(x.id)} ready={ready} checker={clear && x.id !== "map"} />)}
           </div>
           {!hasRoute && <p className="mt-1.5 text-xs text-muted">กิจกรรมนี้ไม่มีเส้นทาง GPS แบบที่มีเส้นทางจึงไม่แสดง</p>}
         </section>

@@ -11,3 +11,12 @@ describe("share templates", () => {
     expect(all[0]).toBe("map");
   });
 });
+
+import { initialOf } from "@/lib/share-templates";
+describe("initialOf", () => {
+  it("skips Thai leading vowels", () => {
+    expect(initialOf("แก๊งวิ่งเช้า")).toBe("ก");
+    expect(initialOf("โคราชรันเนอร์")).toBe("ค");
+    expect(initialOf("Wing")).toBe("W");
+  });
+});

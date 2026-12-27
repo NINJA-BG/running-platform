@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { decode } from "@/lib/upload-client";
 import { friendlyError } from "@/lib/errors";
 import { Alert, Avatar } from "@/components/ui";
+import { drawBadge, initialOf } from "@/lib/share-templates";
 
 type Member = { id: string; name: string; avatar: string | null; distanceM: number; seconds: number; finished: boolean };
 /** x,y: the face (where you tapped); lx,ly: where its stat label sits. All 0..1 of the photo. */
@@ -57,8 +58,23 @@ function geom(img: HTMLImageElement) {
   return { ph, srcH, sy, toY: (y: number) => ((y * img.naturalHeight - sy) / srcH) * ph, fromY: (py: number) => ((py / ph) * srcH + sy) / img.naturalHeight };
 }
 
+/** The crew's logo in a rounded square (its first letter while loading or with none). */
+function square(g: CanvasRenderingContext2D, im: HTMLImageElement | null, name: string, x: number, y: number, size: number) {
+  g.save();
+  g.beginPath(); g.roundRect(x, y, size, size, size * 0.26); g.fillStyle = LIME; g.fill();
+  if (im) {
+    g.clip();
+    const k = Math.max(size / im.naturalWidth, size / im.naturalHeight);
+    g.drawImage(im, x + (size - im.naturalWidth * k) / 2, y + (size - im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k);
+  } else {
+    g.fillStyle = INK; g.font = font(800, size * 0.5); g.textAlign = "center"; g.fillText(initialOf(name), x + size / 2, y + size * 0.68);
+  }
+  g.restore();
+  g.textAlign = "left";
+}
+
 // Draws the picture: photo, each tagged person's distance and pace where its label was dragged, and the chosen layout.
-function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members: Member[], o: Opts, groupName: string, dateTxt: string): Box[] {
+function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members: Member[], o: Opts, groupName: string, dateTxt: string, logoImg: HTMLImageElement | null, hasLogo: boolean): Box[] {
   const { ph, srcH, sy, toY } = geom(img);
   const fin = members.filter((m) => m.finished).sort((a, b) => b.distanceM - a.distanceM);
   const rows = Math.min(fin.length, 10);
@@ -114,8 +130,10 @@ function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members:
   if (o.layout === "band") {
     g.fillStyle = INK; g.fillRect(0, ph, W, 230);
     g.fillStyle = LIME; g.fillRect(0, ph, W, 6);
-    g.fillStyle = PAPER; g.font = font(700, 44); g.fillText(name, 48, ph + 82);
-    g.fillStyle = MUTED; g.font = font(500, 30); g.fillText(`${dateTxt} · วิ่งจบ ${fin.length}/${members.length} คน`, 48, ph + 128);
+    const lx = hasLogo ? 48 + 120 : 48;
+    if (hasLogo) square(g, logoImg, groupName, 48, ph + 36, 104);
+    g.fillStyle = PAPER; g.font = font(700, 44); g.fillText(name, lx, ph + 82);
+    g.fillStyle = MUTED; g.font = font(500, 30); g.fillText(`${dateTxt} · วิ่งจบ ${fin.length}/${members.length} คน`, lx, ph + 128);
     g.fillStyle = LIME; g.font = font(800, 64, true); g.fillText(`${(total / 1000).toFixed(1)}`, 48, ph + 200);
     const tw = g.measureText(`${(total / 1000).toFixed(1)}`).width;
     g.fillStyle = "#c9d1cc"; g.font = font(500, 30); g.fillText("กม. รวมทั้งกลุ่ม", 60 + tw, ph + 198);
@@ -123,8 +141,10 @@ function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members:
   } else if (o.layout === "board") {
     g.fillStyle = INK; g.fillRect(0, ph, W, extra);
     g.fillStyle = LIME; g.fillRect(0, ph, W, 6);
-    g.fillStyle = PAPER; g.font = font(700, 44); g.fillText(name, 48, ph + 76);
-    g.fillStyle = MUTED; g.font = font(500, 28); g.fillText(`${dateTxt} · รวม ${(total / 1000).toFixed(1)} กม. · ${fin.length} คน`, 48, ph + 120);
+    const lx = hasLogo ? 48 + 104 : 48;
+    if (hasLogo) square(g, logoImg, groupName, 48, ph + 34, 88);
+    g.fillStyle = PAPER; g.font = font(700, 44); g.fillText(name, lx, ph + 76);
+    g.fillStyle = MUTED; g.font = font(500, 28); g.fillText(`${dateTxt} · รวม ${(total / 1000).toFixed(1)} กม. · ${fin.length} คน`, lx, ph + 120);
     logo(g, W - 250, ph + 84, 44);
     fin.slice(0, 10).forEach((m, i) => {
       const y = ph + 150 + i * 76;
@@ -146,6 +166,7 @@ function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members:
   } else {
     g.save(); g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 12; logo(g, W - 210, ph - 30, 38); g.restore();
   }
+  if (hasLogo && (o.layout === "overlay" || o.layout === "clean")) drawBadge(g, { name: groupName, img: logoImg }, true, PAPER, 36, 36, 84);
   return boxes;
 }
 
@@ -153,7 +174,7 @@ const LAYOUTS: [Layout, string][] = [["band", "แถบสรุปล่าง
 const LABELS: [LabelStyle, string][] = [["dark", "ป้ายเข้ม"], ["lime", "ป้ายเขียว"], ["text", "ตัวหนังสือ"]];
 
 
-export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, doneUrl }: { groupId: string; groupName: string; startAt: string; members: Member[]; uploadUrl?: string; doneUrl?: string }) {
+export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, doneUrl, logoUrl }: { groupId: string; groupName: string; startAt: string; members: Member[]; uploadUrl?: string; doneUrl?: string; logoUrl?: string | null }) {
   const router = useRouter();
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -167,10 +188,19 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
   const drag = useRef<{ id: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const dateTxt = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "2-digit" }).format(new Date(startAt));
 
+  const [logo, setLogo] = useState<HTMLImageElement | null>(null);
+  const [showLogo, setShowLogo] = useState(true);
   useEffect(() => { document.fonts?.ready.finally(() => setReady(true)); }, []);
   useEffect(() => {
-    if (img && canvas.current && ready) boxes.current = draw(canvas.current, img, tags, members, opts, groupName, dateTxt);
-  }, [img, tags, members, opts, groupName, dateTxt, ready]);
+    if (!logoUrl) return;
+    const im = new Image();
+    im.onload = () => setLogo(im);
+    im.src = logoUrl;
+  }, [logoUrl]);
+  const hasLogo = Boolean(logoUrl) && showLogo;
+  useEffect(() => {
+    if (img && canvas.current && ready) boxes.current = draw(canvas.current, img, tags, members, opts, groupName, dateTxt, logo, hasLogo);
+  }, [img, tags, members, opts, groupName, dateTxt, ready, logo, hasLogo]);
 
   async function choose(f?: File) {
     if (!f) return;
@@ -309,6 +339,7 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
               {([["name", "ชื่อ"], ["time", "เวลา"]] as const).map(([k, l]) => (
                 <button key={k} type="button" aria-pressed={opts[k]} onClick={() => setOpts((o) => ({ ...o, [k]: !o[k] }))} className={`min-h-9 rounded-full border px-3 text-[13px] ${opts[k] ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-muted"}`}>{opts[k] ? "✓ " : ""}{l}</button>
               ))}
+              {logoUrl && <button type="button" aria-pressed={showLogo} onClick={() => setShowLogo((v) => !v)} className={`min-h-9 rounded-full border px-3 text-[13px] ${showLogo ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-muted"}`}>{showLogo ? "✓ " : ""}โลโก้แก๊ง</button>}
               <span className="self-center text-xs text-muted">ระยะและเพซขึ้นเสมอ</span>
             </div>
           </fieldset>

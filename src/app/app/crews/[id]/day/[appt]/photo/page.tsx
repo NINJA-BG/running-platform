@@ -19,7 +19,7 @@ export default async function DayPhoto({ params }: { params: Promise<{ id: strin
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-3 pb-10">
       <PageHead title="รูปหมู่ + ผลวิ่ง" back={`/app/crews/${id}/day/${appt}`} />
-      <PhotoTagger groupId={appt} groupName={`${crew.name} · ${r.day.title}`} startAt={r.day.start_at} members={members}
+      <PhotoTagger logoUrl={crew.photo_url} groupId={appt} groupName={`${crew.name} · ${r.day.title}`} startAt={r.day.start_at} members={members}
         uploadUrl={`/api/days/${appt}/photos`} doneUrl={`/app/crews/${id}/day/${appt}?photo=1#photos`} />
     </main>
   );

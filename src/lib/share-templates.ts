@@ -58,7 +58,38 @@ export type DrawOpts = {
   caption: boolean;
   /** Pre-rendered map tiles for the "map" template (null while loading or when it failed). */
   mapImg: CanvasImageSource | null;
+  /** The crew's logo and name, drawn in the top-left corner when set. */
+  badge?: { name: string; img: CanvasImageSource | null } | null;
 };
+
+/** First letter for a placeholder logo: skips Thai leading vowels (เ แ โ ใ ไ). */
+export const initialOf = (name: string) => [...name.trim()].find((ch) => !/[\u0e40-\u0e44\s]/.test(ch)) ?? "W";
+
+/** Crew logo (or its first letter) and name, top-left. */
+export function drawBadge(ctx: CanvasRenderingContext2D, b: { name: string; img: CanvasImageSource | null }, shadow: boolean, ink = "#ffffff", x = 56, y = 64, size = 96) {
+  ctx.save();
+  if (shadow) { ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 18; }
+  ctx.beginPath();
+  ctx.roundRect(x, y, size, size, size * 0.26);
+  ctx.fillStyle = "#c6f432";
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  if (b.img) {
+    ctx.save(); ctx.clip();
+    const iw = (b.img as HTMLImageElement).naturalWidth || size, ih = (b.img as HTMLImageElement).naturalHeight || size;
+    const k = Math.max(size / iw, size / ih);
+    ctx.drawImage(b.img, x + (size - iw * k) / 2, y + (size - ih * k) / 2, iw * k, ih * k);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = "#0b0d0c"; ctx.font = `800 ${size * 0.5}px Kanit, 'IBM Plex Sans Thai', sans-serif`; ctx.textAlign = "center";
+    ctx.fillText(initialOf(b.name), x + size / 2, y + size * 0.68);
+  }
+  if (shadow) { ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = 14; }
+  ctx.fillStyle = ink; ctx.textAlign = "left"; ctx.font = `700 ${Math.round(size * 0.42)}px 'IBM Plex Sans Thai', Kanit, sans-serif`;
+  const name = b.name.length > 24 ? b.name.slice(0, 23) + "…" : b.name;
+  ctx.fillText(name, x + size + 24, y + size * 0.64);
+  ctx.restore();
+}
 
 const WING_PATH = "M92 140H152L190 278L224 172H272L306 278L344 140H404L340 362H284L248 248L212 362H156Z";
 
@@ -388,51 +419,92 @@ export function drawTemplate(ctx: CanvasRenderingContext2D, id: TemplateId, run:
       break;
     }
   }
+  if (o.badge && id !== "card") drawBadge(ctx, o.badge, shadow, onMap ? "#ffffff" : t.ink);
   ctx.restore();
 }
 
-export type ShareGroup = { name: string; members: { name: string; distance_m: number; seconds: number }[] };
+export type ShareGroup = { name: string; logo?: string | null; crew?: boolean; members: { name: string; distance_m: number; seconds: number }[] };
+export type TeamId = "teamMap" | "teamRoute" | "teamBoard";
+export const TEAM_TEMPLATES: { id: TeamId; label: string; needsRoute?: boolean }[] = [
+  { id: "teamMap", label: "แผนที่ + อันดับ", needsRoute: true },
+  { id: "teamRoute", label: "เส้นทาง + อันดับ", needsRoute: true },
+  { id: "teamBoard", label: "ตารางอันดับ" },
+];
 
-/** Group summary card: top 3 by pace, member count, total distance, optional route. */
-export function drawGroup(ctx: CanvasRenderingContext2D, run: ShareRun, group: ShareGroup, o: DrawOpts & { route: boolean }) {
-  const base = themeFor(o.fill);
+/** Crew or group pictures: logo and name, totals, the top runners, and optionally my route or the map. */
+export function drawTeam(ctx: CanvasRenderingContext2D, id: TeamId, run: ShareRun, group: ShareGroup, o: DrawOpts & { logoImg: CanvasImageSource | null }) {
+  const onMap = id === "teamMap";
+  const base = onMap ? { ink: "#ffffff", hero: "#c6f432", sub: "#dfe5e1", route: "#c6f432" } : themeFor(o.fill);
   const t = { ...base, route: o.routeColor ?? base.route };
-  const shadow = o.fill.kind === "clear";
+  const shadow = o.fill.kind === "clear" || onMap;
   const num = (f: string) => o.numColor ?? f;
   ctx.save();
   ctx.clearRect(0, 0, W, H);
-  paintFill(ctx, o.fill, W, H);
+  if (onMap) {
+    if (o.mapImg) ctx.drawImage(o.mapImg, 0, 0, W, H); else { ctx.fillStyle = "#1b1d1c"; ctx.fillRect(0, 0, W, H); }
+  } else paintFill(ctx, o.fill, W, H);
   const text = (s: string, x: number, y: number, font: string, color: string, align: CanvasTextAlign = "left") => {
     ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align;
-    if (shadow) { ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 18; }
+    if (shadow) { ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 16; }
     ctx.fillText(s, x, y); ctx.shadowBlur = 0;
   };
-  let y = H - 120;
-  const x0 = 96;
-  text("One Platform. Every Run.", x0, y, "500 34px 'IBM Plex Sans Thai', sans-serif", t.sub);
-  y -= 70;
-  if (o.caption) { const c = `${group.name} · ${thDate(run.startedAt)}`; text(c.length > 42 ? c.slice(0, 41) + "…" : c, x0, y, "500 40px 'IBM Plex Sans Thai', sans-serif", t.ink); y -= 80; }
-  const top = [...group.members].sort((a, b) => a.seconds / Math.max(a.distance_m, 1) - b.seconds / Math.max(b.distance_m, 1)).slice(0, 3).reverse();
-  top.forEach((m, i) => {
-    text(String(top.length - i), x0, y, "700 64px Kanit, sans-serif", num(t.hero));
-    text(m.name.length > 16 ? m.name.slice(0, 15) + "…" : m.name, x0 + 80, y, "500 50px 'IBM Plex Sans Thai', sans-serif", t.ink);
-    text(`${km(m.distance_m, 1)} กม. · ${duration(m.seconds)}`, W - x0, y, "600 48px Kanit, sans-serif", num(t.ink), "right");
-    y -= 96;
-  });
-  const total = group.members.reduce((a, m) => a + m.distance_m, 0);
-  text(`วิ่งกลุ่ม ${group.members.length} คน · รวม ${km(total, 1)} กม.`, x0, y, "600 38px 'IBM Plex Sans Thai', sans-serif", t.sub);
-  y -= 60;
-  if (o.route && run.route.length > 1) {
-    const bh = Math.min(560, y - 200);
+  // Route: on the map in true position, else its shape in a box.
+  const stroke = (pts: [number, number][], width: number) => {
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    if (onMap) { ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = width + 11; ctx.stroke(); }
+    ctx.strokeStyle = t.route; ctx.lineWidth = width;
+    if (shadow && !onMap) { ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 18; }
+    ctx.stroke(); ctx.shadowBlur = 0;
+  };
+  if (onMap && run.route.length > 1) stroke(run.route.map(fitMap(run.route, { width: W, height: H }, { cx: W / 2, cy: 700, w: 860, h: 820 }).project), 13);
+  if (id === "teamRoute" && run.route.length > 1) {
     const lats = run.route.map((p) => p[1]), lngs = run.route.map((p) => p[0]);
     const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
     const k = Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
     const rw = Math.max((maxLng - minLng) * k, 1e-6), rh = Math.max(maxLat - minLat, 1e-6);
-    const sc = Math.min(620 / rw, bh / rh), cx = x0 + 310, cy = y - 40 - bh / 2;
-    const ox = cx - (rw * sc) / 2, oy = cy + (rh * sc) / 2;
-    ctx.beginPath();
-    run.route.forEach((p, i) => { const px = ox + (p[0] - minLng) * k * sc, py = oy - (p[1] - minLat) * sc; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
-    ctx.strokeStyle = t.route; ctx.lineWidth = 14; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.stroke();
+    const sc = Math.min(820 / rw, 700 / rh), ox = W / 2 - (rw * sc) / 2, oy = 620 + (rh * sc) / 2;
+    stroke(run.route.map((p) => [ox + (p[0] - minLng) * k * sc, oy - (p[1] - minLat) * sc] as [number, number]), 18);
   }
+  if (onMap) {
+    const g = ctx.createLinearGradient(0, H * 0.5, 0, H);
+    g.addColorStop(0, "rgba(5,7,6,0)"); g.addColorStop(0.3, "rgba(5,7,6,.8)"); g.addColorStop(1, "rgba(5,7,6,.95)");
+    ctx.fillStyle = g; ctx.fillRect(0, H * 0.5, W, H * 0.5);
+  }
+  drawBadge(ctx, { name: group.name, img: o.logoImg }, shadow, t.ink, 64, 72, 112);
+
+  const fin = [...group.members].sort((a, b) => b.distance_m - a.distance_m);
+  const total = fin.reduce((a, m) => a + m.distance_m, 0);
+  const rows = fin.slice(0, id === "teamBoard" ? 8 : 5);
+  const rowH = 92;
+  let y = H - 150 - rows.length * rowH;
+  if (id === "teamBoard") y = Math.max(560, y);
+  // Totals over the list.
+  text(`${km(total, 1)}`, 64, y - 70, "italic 800 150px Kanit, sans-serif", num(t.hero));
+  ctx.font = "italic 800 150px Kanit, sans-serif";
+  const tw = ctx.measureText(`${km(total, 1)}`).width;
+  text("กม. รวม", 84 + tw, y - 78, "600 44px 'IBM Plex Sans Thai', sans-serif", t.ink);
+  text(`${fin.length} คน · ${thDate(run.startedAt)}`, 64, y - 10, "500 38px 'IBM Plex Sans Thai', sans-serif", t.sub);
+  y += 30;
+  rows.forEach((m, i) => {
+    const yy = y + i * rowH + 60;
+    text(String(i + 1), 64, yy, "italic 800 54px Kanit, sans-serif", i < 3 ? num(t.hero) : t.sub);
+    text(m.name.length > 14 ? m.name.slice(0, 13) + "…" : m.name, 140, yy, "500 46px 'IBM Plex Sans Thai', sans-serif", t.ink);
+    if (o.pace) text(`${pace(m.seconds / Math.max(m.distance_m / 1000, 0.001))}/กม.`, W - 330, yy, "500 38px Kanit, sans-serif", t.sub, "right");
+    text(`${km(m.distance_m, 1)} กม.`, W - 64, yy, "700 48px Kanit, sans-serif", num(t.ink), "right");
+  });
+  // Wing logo, bottom right.
+  const markScale = 50 / 270;
+  ctx.save();
+  ctx.translate(W - 290, H - 110);
+  ctx.scale(markScale, markScale);
+  ctx.translate(-10, -112);
+  ctx.transform(1, 0, Math.tan((-11 * Math.PI) / 180), 1, 0, 0);
+  const pth = new Path2D(WING_PATH); pth.rect(372, 310, 52, 52);
+  ctx.fillStyle = "#c6f432"; ctx.fill(pth);
+  ctx.restore();
+  text("Wing", W - 190, H - 62, "italic 800 62px Kanit, sans-serif", t.ink);
+  if (onMap && o.mapImg) text(MAP_CREDIT, 64, H - 40, "500 22px sans-serif", "rgba(255,255,255,.7)");
   ctx.restore();
 }
