@@ -57,6 +57,9 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             <dt className="text-muted">รับสมัคร</dt><dd>{thDate(e.reg_start_at)} – {thDate(e.reg_end_at)} · สมัครแล้ว {Number(count ?? 0)}{e.max_participants ? ` / ${e.max_participants}` : ""} คน</dd>
             <dt className="text-muted">ระยะ</dt><dd>{distances.map((d) => d.label).join(" / ") || "-"}</dd>
           </dl>
+          {e.source_url && (
+            <a href={e.source_url} target="_blank" rel="noopener noreferrer nofollow" className="w-fit rounded-full border border-line-2 px-4 py-2 text-sm">ข้อมูลเพิ่มเติมที่เว็บผู้จัด ↗</a>
+          )}
           {e.description && <p className="whitespace-pre-line leading-relaxed text-soft">{e.description}</p>}
           {e.rules && (
             <section>

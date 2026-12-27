@@ -127,7 +127,7 @@ export async function canSeeEvent(actor: Actor | null, e: EventDoc) {
   return VISIBLE_STATUSES.includes(e.status) || (await isEventStaff(actor, e));
 }
 
-export type EventInput = Pick<EventDoc, "name" | "code" | "description" | "rules" | "category_id" | "event_type" | "competition_type" | "start_at" | "end_at" | "reg_start_at" | "reg_end_at" | "location_name" | "location" | "max_participants">;
+export type EventInput = Pick<EventDoc, "name" | "code" | "description" | "rules" | "category_id" | "event_type" | "competition_type" | "start_at" | "end_at" | "reg_start_at" | "reg_end_at" | "location_name" | "location" | "max_participants"> & { source_url?: string | null };
 
 export async function createEvent(actor: Actor, orgId: string, input: EventInput, distancesKm: number[]) {
   if (!(isAdmin(actor) || (await isOrgMember(actor.id, orgId)))) fail("FORBIDDEN");

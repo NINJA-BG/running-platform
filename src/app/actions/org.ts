@@ -49,6 +49,7 @@ const eventSchema = z.object({
   lat: z.string().optional(),
   lng: z.string().optional(),
   max_participants: z.string().optional(),
+  source_url: z.string().url().max(1000).optional().or(z.literal("")),
 });
 
 function eventRow(d: z.infer<typeof eventSchema>): { row: db.EventInput } | { error: string } {
@@ -61,6 +62,7 @@ function eventRow(d: z.infer<typeof eventSchema>): { row: db.EventInput } | { er
     location_name: d.location_name || null,
     location: d.lat && d.lng && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null,
     max_participants: d.max_participants && +d.max_participants > 0 ? Math.floor(+d.max_participants) : null,
+    ...(d.source_url ? { source_url: /^https?:\/\//.test(d.source_url) ? d.source_url : null } : {}),
   };
   if ([row.start_at, row.end_at, row.reg_start_at, row.reg_end_at].some((x) => !x || Number.isNaN(Date.parse(x)))) return { error: "วันเวลาไม่ถูกต้อง" };
   if (Date.parse(row.end_at) <= Date.parse(row.start_at)) return { error: "วันจบงานต้องหลังวันเริ่มงาน" };
@@ -214,4 +216,33 @@ export async function saveRoute(eventId: string, distanceId: string, coords: [nu
     return { error: friendlyError(e) };
   }
   return { ok: "บันทึกเส้นทางแล้ว" };
+}
+
+export type ImportState = { error?: string; data?: import("@/lib/event-import").ImportedEvent & { imageData: string | null } };
+
+/** Reads an event page's public metadata so the organizer can review and edit it before creating the event. */
+export async function importEventLink(orgId: string, url: string): Promise<ImportState> {
+  await me(`/org/${orgId}`);
+  const { parseEventHtml, isBlockedHost } = await import("@/lib/event-import");
+  const { safeFetch } = await import("@/lib/safe-fetch");
+  let host = "";
+  try { host = new URL(url.trim()).hostname; } catch { return { error: "ลิงก์ไม่ถูกต้อง วางลิงก์ที่ขึ้นต้นด้วย https://" }; }
+  if (isBlockedHost(host)) return { error: `${host} ไม่อนุญาตให้ดึงข้อมูลงานจากเว็บโดยไม่ได้รับอนุญาตเป็นลายลักษณ์อักษร ใช้ลิงก์เพจของผู้จัดงานแทน หรือกรอกเอง` };
+  try {
+    const page = await safeFetch(url, { maxBytes: 3_000_000, accept: "text/html,application/xhtml+xml" });
+    if (!/html|xml/.test(page.type)) return { error: "ลิงก์นี้ไม่ใช่หน้าเว็บ" };
+    const data = parseEventHtml(page.body.toString("utf8"), page.url);
+    let imageData: string | null = null;
+    if (data.image) {
+      try {
+        const img = await safeFetch(data.image, { maxBytes: 4_000_000, accept: "image/*" });
+        if (/^image\/(jpeg|png|webp)/.test(img.type)) imageData = `data:${img.type.split(";")[0]};base64,${img.body.toString("base64")}`;
+      } catch { /* the organizer can pick a banner themselves */ }
+    }
+    if (!data.name && !data.description) return { error: "อ่านข้อมูลงานจากหน้านี้ไม่ได้ ลองลิงก์หน้ารายละเอียดของงาน หรือกรอกเอง" };
+    return { data: { ...data, imageData } };
+  } catch (e) {
+    const m = (e as Error).message;
+    return { error: m === "BAD_URL" ? "เปิดลิงก์นี้ไม่ได้ ใช้ลิงก์เว็บสาธารณะที่ขึ้นต้นด้วย https://" : m === "TOO_LARGE" ? "หน้านี้ใหญ่เกินไป" : "เปิดหน้านี้ไม่ได้ตอนนี้ ลองอีกครั้งหรือกรอกเอง" };
+  }
 }

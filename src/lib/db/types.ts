@@ -69,6 +69,8 @@ export type EventDoc = {
   reg_count: number;
   dist_counts: Record<string, number>;
   reg_seq: number;
+  /** The organizer's own page this event was imported from: where to read more and register. */
+  source_url?: string | null;
   reminded_24h?: boolean;
   reminded_30m?: boolean;
   reminded_start?: boolean;
