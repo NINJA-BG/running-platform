@@ -7,13 +7,16 @@ import { friendlyError } from "@/lib/errors";
 import { Alert, Avatar } from "@/components/ui";
 
 type Member = { id: string; name: string; avatar: string | null; distanceM: number; seconds: number; finished: boolean };
-type Tag = { user_id: string; x: number; y: number };
-type Face = { x: number; y: number; r: number };
+/** x,y: the face (where you tapped); lx,ly: where its stat label sits. All 0..1 of the photo. */
+type Tag = { user_id: string; x: number; y: number; lx: number; ly: number };
+type Layout = "band" | "board" | "overlay" | "clean";
+type LabelStyle = "dark" | "lime" | "text";
+type Opts = { layout: Layout; label: LabelStyle; name: boolean; time: boolean };
+type Box = { user_id: string; x: number; y: number; w: number; h: number };
 
 const W = 1080;
 const MAX_H = 1350;
-const BAND = 230;
-const LIME = "#c6f432", INK = "#0b0d0c", PAPER = "#f4f6f2";
+const LIME = "#c6f432", INK = "#0b0d0c", PAPER = "#f4f6f2", MUTED = "#8a938e";
 const MARK = "M92 140H152L190 278L224 172H272L306 278L344 140H404L340 362H284L248 248L212 362H156Z";
 
 const kmTxt = (m: number) => (m / 1000).toFixed(2);
@@ -33,97 +36,145 @@ function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: num
   g.beginPath();
   g.roundRect(x, y, w, h, r);
 }
-
-// Draws the finished picture: photo, a stat card under each tagged face, and a Wing band with the group totals.
-function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members: Member[], groupName: string, dateTxt: string) {
-  const scale = W / img.naturalWidth;
-  const ph = Math.min(Math.round(img.naturalHeight * scale), MAX_H);
-  c.width = W;
-  c.height = ph + BAND;
-  const g = c.getContext("2d")!;
-  // photo (center-crop when taller than 4:5)
-  const srcH = ph / scale, sy = (img.naturalHeight - srcH) / 2;
-  g.drawImage(img, 0, sy, img.naturalWidth, srcH, 0, 0, W, ph);
-  const toY = (y: number) => ((y * img.naturalHeight - sy) / srcH) * ph;
-
-  for (const t of tags) {
-    const m = members.find((x) => x.id === t.user_id);
-    if (!m) continue;
-    const fx = t.x * W, fy = toY(t.y);
-    const line1 = m.name.length > 16 ? m.name.slice(0, 15) + "…" : m.name;
-    const line2 = m.finished ? `${kmTxt(m.distanceM)} กม.` : "ไม่ได้บันทึก";
-    const line3 = m.finished ? `${timeTxt(m.seconds)} · ${paceTxt(m.distanceM, m.seconds)}/กม.` : "";
-    g.font = font(600, 30);
-    const w1 = g.measureText(line1).width;
-    g.font = font(800, 46, true);
-    const w2 = g.measureText(line2).width;
-    g.font = font(500, 26);
-    const w3 = g.measureText(line3).width;
-    const bw = Math.max(w1, w2, w3) + 40, bh = line3 ? 150 : 108;
-    const bx = Math.min(Math.max(fx - bw / 2, 16), W - bw - 16);
-    let by = fy + 96;
-    if (by + bh > ph - 12) by = Math.max(12, fy - 96 - bh);
-    // pointer + face ring
-    g.strokeStyle = LIME; g.lineWidth = 5;
-    g.beginPath(); g.arc(fx, fy, 34, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(fx, by > fy ? fy + 34 : fy - 34); g.lineTo(fx, by > fy ? by : by + bh); g.stroke();
-    // card
-    g.save();
-    g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 18;
-    rr(g, bx, by, bw, bh, 22); g.fillStyle = "rgba(11,13,12,.86)"; g.fill();
-    g.restore();
-    rr(g, bx, by, 8, bh, 4); g.fillStyle = LIME; g.fill();
-    g.textAlign = "left";
-    g.fillStyle = PAPER; g.font = font(600, 30); g.fillText(line1, bx + 24, by + 40);
-    g.fillStyle = m.finished ? LIME : "#8a938e"; g.font = font(800, 46, true); g.fillText(line2, bx + 24, by + 92);
-    if (line3) { g.fillStyle = "#c9d1cc"; g.font = font(500, 26); g.fillText(line3, bx + 24, by + 132); }
-  }
-
-  // band
-  g.fillStyle = INK; g.fillRect(0, ph, W, BAND);
-  g.fillStyle = LIME; g.fillRect(0, ph, W, 6);
-  const fin = members.filter((m) => m.finished);
-  const total = fin.reduce((a, m) => a + m.distanceM, 0);
-  g.textAlign = "left";
-  g.fillStyle = PAPER; g.font = font(700, 44);
-  g.fillText(groupName.length > 26 ? groupName.slice(0, 25) + "…" : groupName, 48, ph + 82);
-  g.fillStyle = "#8a938e"; g.font = font(500, 30);
-  g.fillText(`${dateTxt} · วิ่งจบ ${fin.length}/${members.length} คน`, 48, ph + 128);
-  g.fillStyle = LIME; g.font = font(800, 64, true);
-  g.fillText(`${(total / 1000).toFixed(1)}`, 48, ph + 200);
-  const tw = g.measureText(`${(total / 1000).toFixed(1)}`).width;
-  g.fillStyle = "#c9d1cc"; g.font = font(500, 30); g.fillText("กม. รวมทั้งกลุ่ม", 60 + tw, ph + 198);
-  // Wing mark + wordmark
+function logo(g: CanvasRenderingContext2D, x: number, y: number, size: number, ink = PAPER) {
   g.save();
-  const s = 0.2;
-  g.translate(W - 250, ph + 120);
-  g.scale(s, s);
+  g.translate(x, y - size * 0.82);
+  g.scale(size / 270, size / 270);
+  g.translate(-10, -112);
   g.transform(1, 0, Math.tan((-11 * Math.PI) / 180), 1, 0, 0);
-  g.translate(-40, -250);
   const p = new Path2D(MARK); p.rect(372, 310, 52, 52);
   g.fillStyle = LIME; g.fill(p);
   g.restore();
-  g.fillStyle = PAPER; g.font = font(800, 56, true); g.textAlign = "left";
-  g.fillText("Wing", W - 160, ph + 140);
+  g.fillStyle = ink; g.font = font(800, size, true); g.textAlign = "left";
+  g.fillText("Wing", x + (440 * size) / 270 + size * 0.2, y);
 }
 
-type FaceDetectorCtor = new (o?: { fastMode?: boolean; maxDetectedFaces?: number }) => { detect(i: ImageBitmapSource): Promise<{ boundingBox: DOMRectReadOnly }[]> };
+/** Photo geometry: the photo is centre-cropped to at most 4:5. */
+function geom(img: HTMLImageElement) {
+  const scale = W / img.naturalWidth;
+  const ph = Math.min(Math.round(img.naturalHeight * scale), MAX_H);
+  const srcH = ph / scale, sy = (img.naturalHeight - srcH) / 2;
+  return { ph, srcH, sy, toY: (y: number) => ((y * img.naturalHeight - sy) / srcH) * ph, fromY: (py: number) => ((py / ph) * srcH + sy) / img.naturalHeight };
+}
+
+// Draws the picture: photo, each tagged person's distance and pace where its label was dragged, and the chosen layout.
+function draw(c: HTMLCanvasElement, img: HTMLImageElement, tags: Tag[], members: Member[], o: Opts, groupName: string, dateTxt: string): Box[] {
+  const { ph, srcH, sy, toY } = geom(img);
+  const fin = members.filter((m) => m.finished).sort((a, b) => b.distanceM - a.distanceM);
+  const rows = Math.min(fin.length, 10);
+  const extra = o.layout === "band" ? 230 : o.layout === "board" ? 150 + Math.max(rows, 1) * 76 + 40 : 0;
+  c.width = W;
+  c.height = ph + extra;
+  const g = c.getContext("2d")!;
+  g.drawImage(img, 0, sy, img.naturalWidth, srcH, 0, 0, W, ph);
+  const total = fin.reduce((a, m) => a + m.distanceM, 0);
+
+  if (o.layout === "overlay") {
+    const gr = g.createLinearGradient(0, ph - 360, 0, ph);
+    gr.addColorStop(0, "rgba(5,7,6,0)"); gr.addColorStop(1, "rgba(5,7,6,.88)");
+    g.fillStyle = gr; g.fillRect(0, ph - 360, W, 360);
+  }
+
+  const boxes: Box[] = [];
+  for (const t of tags) {
+    const m = members.find((x) => x.id === t.user_id);
+    if (!m) continue;
+    const lines: { t: string; f: string; c: string }[] = [];
+    const big = o.label === "lime" ? INK : LIME, small = o.label === "lime" ? INK : PAPER;
+    if (o.name) lines.push({ t: m.name.length > 16 ? m.name.slice(0, 15) + "…" : m.name, f: font(600, 28), c: o.label === "lime" ? "rgba(11,13,12,.75)" : "#d7ddd9" });
+    lines.push(m.finished ? { t: `${kmTxt(m.distanceM)} กม.`, f: font(800, 50, true), c: big } : { t: "ไม่ได้บันทึก", f: font(700, 34), c: o.label === "lime" ? INK : o.label === "text" ? PAPER : MUTED });
+    if (m.finished) lines.push({ t: `เพซ ${paceTxt(m.distanceM, m.seconds)}${o.time ? ` · ${timeTxt(m.seconds)}` : ""}`, f: font(600, 30), c: small });
+    const hs = lines.map((l) => (l.f.includes("50px") ? 56 : l.f.includes("34px") ? 42 : 36));
+    let w = 0;
+    for (const l of lines) { g.font = l.f; w = Math.max(w, g.measureText(l.t).width); }
+    const pad = o.label === "text" ? 6 : 22;
+    const bw = w + pad * 2, bh = hs.reduce((a, b) => a + b, 0) + pad * 2 - 6;
+    const cx = t.lx * W, cy = toY(t.ly);
+    const bx = Math.min(Math.max(cx - bw / 2, 8), W - bw - 8), by = Math.min(Math.max(cy - bh / 2, 8), ph - bh - 8);
+    if (o.label !== "text") {
+      g.save(); g.shadowColor = "rgba(0,0,0,.4)"; g.shadowBlur = 16;
+      rr(g, bx, by, bw, bh, 20); g.fillStyle = o.label === "lime" ? LIME : "rgba(11,13,12,.82)"; g.fill();
+      g.restore();
+    }
+    g.textAlign = "left";
+    let y = by + pad - 6;
+    lines.forEach((l, i) => {
+      y += hs[i];
+      g.save();
+      if (o.label === "text") { g.shadowColor = "rgba(0,0,0,.85)"; g.shadowBlur = 14; g.shadowOffsetY = 2; }
+      g.font = l.f; g.fillStyle = o.label === "text" && i === lines.length - 1 && m.finished ? PAPER : l.c;
+      g.fillText(l.t, bx + pad, y - 10);
+      g.restore();
+    });
+    boxes.push({ user_id: t.user_id, x: bx, y: by, w: bw, h: bh });
+  }
+
+  const name = groupName.length > 26 ? groupName.slice(0, 25) + "…" : groupName;
+  g.textAlign = "left";
+  if (o.layout === "band") {
+    g.fillStyle = INK; g.fillRect(0, ph, W, 230);
+    g.fillStyle = LIME; g.fillRect(0, ph, W, 6);
+    g.fillStyle = PAPER; g.font = font(700, 44); g.fillText(name, 48, ph + 82);
+    g.fillStyle = MUTED; g.font = font(500, 30); g.fillText(`${dateTxt} · วิ่งจบ ${fin.length}/${members.length} คน`, 48, ph + 128);
+    g.fillStyle = LIME; g.font = font(800, 64, true); g.fillText(`${(total / 1000).toFixed(1)}`, 48, ph + 200);
+    const tw = g.measureText(`${(total / 1000).toFixed(1)}`).width;
+    g.fillStyle = "#c9d1cc"; g.font = font(500, 30); g.fillText("กม. รวมทั้งกลุ่ม", 60 + tw, ph + 198);
+    logo(g, W - 300, ph + 140, 56);
+  } else if (o.layout === "board") {
+    g.fillStyle = INK; g.fillRect(0, ph, W, extra);
+    g.fillStyle = LIME; g.fillRect(0, ph, W, 6);
+    g.fillStyle = PAPER; g.font = font(700, 44); g.fillText(name, 48, ph + 76);
+    g.fillStyle = MUTED; g.font = font(500, 28); g.fillText(`${dateTxt} · รวม ${(total / 1000).toFixed(1)} กม. · ${fin.length} คน`, 48, ph + 120);
+    logo(g, W - 250, ph + 84, 44);
+    fin.slice(0, 10).forEach((m, i) => {
+      const y = ph + 150 + i * 76;
+      if (i % 2 === 0) { g.fillStyle = "rgba(255,255,255,.04)"; g.fillRect(24, y, W - 48, 76); }
+      g.fillStyle = i < 3 ? LIME : MUTED; g.font = font(800, 36, true); g.textAlign = "left"; g.fillText(String(i + 1), 48, y + 52);
+      g.fillStyle = PAPER; g.font = font(600, 34); g.fillText(m.name.length > 18 ? m.name.slice(0, 17) + "…" : m.name, 110, y + 50);
+      g.textAlign = "right";
+      g.fillStyle = "#c9d1cc"; g.font = font(500, 30); g.fillText(`${paceTxt(m.distanceM, m.seconds)} /กม.`, W - 260, y + 50);
+      g.fillStyle = LIME; g.font = font(800, 36, true); g.fillText(`${kmTxt(m.distanceM)} กม.`, W - 48, y + 50);
+    });
+    if (!fin.length) { g.textAlign = "left"; g.fillStyle = MUTED; g.font = font(500, 30); g.fillText("ยังไม่มีใครบันทึกผลวิ่ง", 48, ph + 200); }
+  } else if (o.layout === "overlay") {
+    g.fillStyle = PAPER; g.font = font(700, 42); g.fillText(name, 48, ph - 150);
+    g.fillStyle = "#c9d1cc"; g.font = font(500, 28); g.fillText(`${dateTxt} · ${fin.length} คน`, 48, ph - 108);
+    g.fillStyle = LIME; g.font = font(800, 72, true); g.fillText(`${(total / 1000).toFixed(1)}`, 48, ph - 30);
+    const tw = g.measureText(`${(total / 1000).toFixed(1)}`).width;
+    g.fillStyle = PAPER; g.font = font(500, 30); g.fillText("กม. รวม", 62 + tw, ph - 34);
+    logo(g, W - 260, ph - 40, 48);
+  } else {
+    g.save(); g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 12; logo(g, W - 210, ph - 30, 38); g.restore();
+  }
+  return boxes;
+}
+
+const LAYOUTS: [Layout, string][] = [["band", "แถบสรุปล่าง"], ["board", "ตารางอันดับ"], ["overlay", "ซ้อนบนรูป"], ["clean", "รูปอย่างเดียว"]];
+const LABELS: [LabelStyle, string][] = [["dark", "ป้ายเข้ม"], ["lime", "ป้ายเขียว"], ["text", "ตัวหนังสือ"]];
+
 
 export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, doneUrl }: { groupId: string; groupName: string; startAt: string; members: Member[]; uploadUrl?: string; doneUrl?: string }) {
   const router = useRouter();
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [tags, setTags] = useState<Tag[]>([]);
-  const [faces, setFaces] = useState<Face[]>([]);
+  const [opts, setOpts] = useState<Opts>({ layout: "band", label: "dark", name: true, time: false });
   const [pick, setPick] = useState<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = useState<null | "load" | "save" | "share">(null);
   const [error, setError] = useState<string | null>(null);
-  const [step, setStep] = useState<"tag" | "preview">("tag");
+  const [ready, setReady] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const boxes = useRef<Box[]>([]);
+  const drag = useRef<{ id: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const dateTxt = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "2-digit" }).format(new Date(startAt));
+
+  useEffect(() => { document.fonts?.ready.finally(() => setReady(true)); }, []);
+  useEffect(() => {
+    if (img && canvas.current && ready) boxes.current = draw(canvas.current, img, tags, members, opts, groupName, dateTxt);
+  }, [img, tags, members, opts, groupName, dateTxt, ready]);
 
   async function choose(f?: File) {
     if (!f) return;
-    setBusy("load"); setError(null); setTags([]); setFaces([]); setStep("tag");
+    setBusy("load"); setError(null); setTags([]);
     try {
       const d = await decode(f);
       // Keep at most 2000 px on the long side.
@@ -135,14 +186,6 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
       im.src = c.toDataURL("image/jpeg", 0.92);
       await im.decode();
       setImg(im);
-      // Face boxes where the browser can find them (Chrome on Android/macOS); you can always tap by hand.
-      const FD = (window as unknown as { FaceDetector?: FaceDetectorCtor }).FaceDetector;
-      if (FD) {
-        try {
-          const found = await new FD({ fastMode: true, maxDetectedFaces: 30 }).detect(im);
-          setFaces(found.map((d) => ({ x: (d.boundingBox.x + d.boundingBox.width / 2) / im.naturalWidth, y: (d.boundingBox.y + d.boundingBox.height / 2) / im.naturalHeight, r: d.boundingBox.width / im.naturalWidth / 2 })));
-        } catch { /* not available on this device */ }
-      }
     } catch {
       setError("อ่านรูปนี้ไม่ได้ ลองเลือกรูป JPG หรือ PNG");
     } finally {
@@ -150,19 +193,47 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
     }
   }
 
-  useEffect(() => {
-    if (step === "preview" && img && canvas.current) {
-      document.fonts?.ready.finally(() => canvas.current && draw(canvas.current, img, tags, members, groupName, dateTxt));
-    }
-  }, [step, img, tags, members, groupName, dateTxt]);
-
-  function tapPhoto(e: React.MouseEvent<HTMLDivElement>) {
+  // Canvas pixel under the pointer.
+  const at = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    setPick({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+    return { x: ((e.clientX - r.left) / r.width) * e.currentTarget.width, y: ((e.clientY - r.top) / r.height) * e.currentTarget.height };
+  };
+  function down(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!img) return;
+    const p = at(e);
+    const hit = [...boxes.current].reverse().find((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+    const t = hit && tags.find((x) => x.user_id === hit.user_id);
+    drag.current = { id: hit?.user_id ?? null, sx: p.x, sy: p.y, ox: t?.lx ?? 0, oy: t?.ly ?? 0, moved: false };
+    if (hit) e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function move(e: React.PointerEvent<HTMLCanvasElement>) {
+    const d = drag.current;
+    if (!d?.id || !img) return;
+    const p = at(e);
+    if (Math.hypot(p.x - d.sx, p.y - d.sy) > 8) d.moved = true;
+    if (!d.moved) return;
+    const { ph, fromY } = geom(img);
+    const lx = Math.min(1, Math.max(0, d.ox + (p.x - d.sx) / W));
+    const ly = Math.min(1, Math.max(0, fromY(Math.min(ph, Math.max(0, geom(img).toY(d.oy) + (p.y - d.sy))))));
+    setTags((ts) => ts.map((t) => (t.user_id === d.id ? { ...t, lx, ly } : t)));
+  }
+  function up(e: React.PointerEvent<HTMLCanvasElement>) {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || !img || d.moved || d.id) return;
+    // A tap on the photo (not on a label): who is this?
+    const p = at(e);
+    const { ph, fromY } = geom(img);
+    if (p.y > ph) return;
+    setPick({ x: p.x / W, y: fromY(p.y) });
   }
   function assign(userId: string) {
-    if (!pick) return;
-    setTags((t) => [...t.filter((x) => x.user_id !== userId), { user_id: userId, x: pick.x, y: pick.y }]);
+    if (!pick || !img) return;
+    const { ph, toY, fromY } = geom(img);
+    // The label starts just under the face, or above it near the bottom of the photo.
+    const below = toY(pick.y) + 120 < ph - 60;
+    const ly = fromY(Math.min(ph - 40, Math.max(40, toY(pick.y) + (below ? 130 : -130))));
+    setTags((t) => [...t.filter((x) => x.user_id !== userId), { user_id: userId, x: pick.x, y: pick.y, lx: pick.x, ly }]);
     setPick(null);
   }
 
@@ -183,7 +254,7 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
       if (!b) throw new Error("BAD_FILE");
       const fd = new FormData();
       fd.set("image", new File([b], "group.jpg", { type: "image/jpeg" }));
-      fd.set("tags", JSON.stringify(tags));
+      fd.set("tags", JSON.stringify(tags.map(({ user_id, x, y }) => ({ user_id, x, y }))));
       const res = await fetch(uploadUrl ?? `/api/groups/${groupId}/photos`, { method: "POST", body: fd });
       const j = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok || j.error) throw new Error(j.error ?? "SERVER_ERROR");
@@ -206,6 +277,7 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
 
   const tagged = new Set(tags.map((t) => t.user_id));
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "";
+  const chip = (on: boolean) => `min-h-10 rounded-xl border-[1.5px] px-2 text-[13px] font-semibold ${on ? "border-lime bg-lime-soft text-lime" : "border-line-2"}`;
 
   return (
     <div className="flex flex-col gap-3 px-5">
@@ -213,44 +285,38 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
         <label className="relative flex min-h-56 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line-2 bg-ink-2 px-6 text-center">
           <span className="flex size-16 items-center justify-center rounded-full bg-lime-soft text-lime"><CameraIcon size={30} /></span>
           <span className="font-semibold">{busy === "load" ? "กำลังเปิดรูป…" : "เลือกรูปกลุ่ม"}</span>
-          <span className="text-xs text-muted">แล้วแตะที่หน้าแต่ละคนเพื่อบอกว่าเป็นใคร ผลวิ่งของคนนั้นจะขึ้นบนภาพ</span>
+          <span className="text-xs text-muted">แตะที่คนในรูปแล้วเลือกว่าเป็นใคร ระยะและเพซของคนนั้นจะขึ้นบนภาพ ลากป้ายไปวางตรงไหนก็ได้</span>
           <input type="file" accept="image/*" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ""; }} className="absolute inset-0 opacity-0" />
         </label>
-      ) : step === "tag" ? (
+      ) : (
         <>
-          <p className="text-sm text-soft">{faces.length ? `เจอใบหน้า ${faces.length} จุด แตะวงเพื่อเลือกว่าเป็นใคร หรือแตะตรงไหนก็ได้บนรูป` : "แตะที่ใบหน้าแต่ละคนบนรูป แล้วเลือกว่าเป็นใคร"}</p>
-          <div role="button" tabIndex={0} aria-label="รูปกลุ่ม แตะเพื่อแท็ก" onClick={tapPhoto} onKeyDown={() => {}} className="relative w-full cursor-crosshair select-none overflow-hidden rounded-2xl">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={img.src} alt="รูปกลุ่ม" className="block w-full" draggable={false} />
-            {faces.filter((f) => !tags.some((t) => Math.hypot(t.x - f.x, t.y - f.y) < f.r)).map((f, i) => (
-              <span key={i} className="pointer-events-none absolute rounded-full border-2 border-dashed border-white/80" style={{ left: `${(f.x - f.r) * 100}%`, top: `${f.y * 100}%`, width: `${f.r * 200}%`, aspectRatio: "1", transform: "translateY(-50%)" }} />
-            ))}
-            {tags.map((t) => (
-              <span key={t.user_id} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${t.x * 100}%`, top: `${t.y * 100}%` }}>
-                <span className="block size-11 rounded-full border-[3px] border-lime" />
-                <span className="absolute left-1/2 top-12 -translate-x-1/2 whitespace-nowrap rounded-full bg-lime px-2 py-0.5 text-[11px] font-semibold text-ink">{name(t.user_id)}</span>
-              </span>
-            ))}
-            {pick && <span className="pointer-events-none absolute size-11 -translate-x-1/2 -translate-y-1/2 animate-pulse rounded-full border-[3px] border-white" style={{ left: `${pick.x * 100}%`, top: `${pick.y * 100}%` }} />}
-          </div>
+          <p className="text-sm text-soft">{tags.length ? "แตะคนอื่นเพื่อเพิ่ม · ลากป้ายเพื่อย้ายตำแหน่ง" : "แตะที่คนในรูป แล้วเลือกว่าเป็นใคร"}</p>
+          <canvas ref={canvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; }}
+            className="w-full cursor-crosshair touch-none select-none rounded-2xl" role="img" aria-label="ภาพกลุ่ม แตะเพื่อแท็ก ลากป้ายเพื่อย้าย" />
           {tags.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {tags.map((t) => <button key={t.user_id} type="button" onClick={() => setTags((x) => x.filter((z) => z.user_id !== t.user_id))} className="min-h-9 rounded-full border border-lime bg-lime-soft px-3 text-[13px] text-lime">{name(t.user_id)} ✕</button>)}
             </div>
           )}
+          <fieldset>
+            <legend className="mb-2 text-[13px] font-semibold">รูปแบบภาพรวมแก๊ง</legend>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{LAYOUTS.map(([k, l]) => <button key={k} type="button" aria-pressed={opts.layout === k} onClick={() => setOpts((o) => ({ ...o, layout: k }))} className={chip(opts.layout === k)}>{l}</button>)}</div>
+          </fieldset>
+          <fieldset>
+            <legend className="mb-2 text-[13px] font-semibold">ป้ายผลวิ่ง</legend>
+            <div className="grid grid-cols-3 gap-2">{LABELS.map(([k, l]) => <button key={k} type="button" aria-pressed={opts.label === k} onClick={() => setOpts((o) => ({ ...o, label: k }))} className={chip(opts.label === k)}>{l}</button>)}</div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {([["name", "ชื่อ"], ["time", "เวลา"]] as const).map(([k, l]) => (
+                <button key={k} type="button" aria-pressed={opts[k]} onClick={() => setOpts((o) => ({ ...o, [k]: !o[k] }))} className={`min-h-9 rounded-full border px-3 text-[13px] ${opts[k] ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-muted"}`}>{opts[k] ? "✓ " : ""}{l}</button>
+              ))}
+              <span className="self-center text-xs text-muted">ระยะและเพซขึ้นเสมอ</span>
+            </div>
+          </fieldset>
           <div className="grid grid-cols-2 gap-2">
             <label className="relative flex min-h-12 cursor-pointer items-center justify-center rounded-full border border-line-2 text-sm">เปลี่ยนรูป<input type="file" accept="image/*" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ""; }} className="absolute inset-0 opacity-0" /></label>
-            <button type="button" onClick={() => setStep("preview")} disabled={!tags.length} className="min-h-12 rounded-full bg-lime font-semibold text-ink disabled:bg-line disabled:text-muted">ดูภาพพร้อมผลวิ่ง ({tags.length})</button>
+            <button type="button" onClick={share} disabled={busy !== null || !tags.length} className="min-h-12 rounded-full border border-lime text-sm font-semibold text-lime disabled:opacity-50">{busy === "share" ? "…" : "แชร์ / บันทึกรูป"}</button>
           </div>
-        </>
-      ) : (
-        <>
-          <canvas ref={canvas} className="w-full rounded-2xl" aria-label="ภาพกลุ่มพร้อมผลวิ่งของแต่ละคน" />
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => setStep("tag")} className="min-h-12 rounded-full border border-line-2 text-sm">← แก้แท็ก</button>
-            <button type="button" onClick={share} disabled={busy !== null} className="min-h-12 rounded-full border border-lime text-sm font-semibold text-lime">{busy === "share" ? "…" : "แชร์ / บันทึกรูป"}</button>
-          </div>
-          <button type="button" onClick={save} disabled={busy !== null} className="min-h-14 rounded-full bg-lime font-display text-lg font-semibold text-ink disabled:opacity-60">{busy === "save" ? "กำลังบันทึก…" : "บันทึกลงกลุ่ม และแจ้งคนที่ถูกแท็ก"}</button>
+          <button type="button" onClick={save} disabled={busy !== null || !tags.length} className="min-h-14 rounded-full bg-lime font-display text-lg font-semibold text-ink disabled:opacity-60">{busy === "save" ? "กำลังบันทึก…" : `บันทึกลงแก๊ง และแจ้งคนที่ถูกแท็ก (${tags.length})`}</button>
         </>
       )}
       {error && <Alert tone="bad">{error}</Alert>}
@@ -262,7 +328,7 @@ export function PhotoTagger({ groupId, groupName, startAt, members, uploadUrl, d
             {members.map((m) => (
               <button key={m.id} type="button" onClick={() => assign(m.id)} className={`flex min-h-14 items-center gap-3 rounded-2xl border px-3 text-left ${tagged.has(m.id) ? "border-line opacity-60" : "border-line bg-card"}`}>
                 <Avatar url={m.avatar} name={m.name} size={36} />
-                <span className="flex-1"><span className="block font-medium">{m.name}</span><span className="text-xs text-muted">{m.finished ? `${kmTxt(m.distanceM)} กม. · ${timeTxt(m.seconds)} · ${paceTxt(m.distanceM, m.seconds)}/กม.` : "ยังไม่ได้บันทึกการวิ่งกลุ่มนี้"}</span></span>
+                <span className="flex-1"><span className="block font-medium">{m.name}</span><span className="text-xs text-muted">{m.finished ? `${kmTxt(m.distanceM)} กม. · เพซ ${paceTxt(m.distanceM, m.seconds)} · ${timeTxt(m.seconds)}` : "ยังไม่ได้บันทึกการวิ่ง"}</span></span>
                 {tagged.has(m.id) && <span className="text-xs text-muted">ย้ายมาที่นี่</span>}
               </button>
             ))}
