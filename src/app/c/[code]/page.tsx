@@ -44,7 +44,7 @@ export default async function CrewInvite({ params }: { params: Promise<{ code: s
             </div>
             {user ? (
               <form action={joinCrewAction}>
-                <input type="hidden" name="id" value={crew.id} /><input type="hidden" name="from" value={next} />
+                <input type="hidden" name="id" value={crew.id} /><input type="hidden" name="from" value={next} /><input type="hidden" name="code" value={crew.code} />
                 <button className="min-h-14 w-full rounded-full bg-lime font-display text-lg font-semibold text-ink">{crew.join_mode === "open" ? "เข้าแก๊ง" : "ขอเข้าแก๊ง"}</button>
               </form>
             ) : (

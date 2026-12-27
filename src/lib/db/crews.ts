@@ -20,7 +20,7 @@ export async function crewMembership(crewId: string, userId: string) {
 }
 export const canManage = (m: CrewMember | null) => Boolean(m && m.status === "active" && (m.role === "owner" || m.role === "admin"));
 
-export async function createCrew(actor: Actor, input: { name: string; description?: string | null; join_mode: "open" | "approval"; photo_url?: string | null }) {
+export async function createCrew(actor: Actor, input: { name: string; description?: string | null; join_mode: "open" | "approval"; visibility?: "public" | "private"; photo_url?: string | null }) {
   const name = input.name.trim().slice(0, 60);
   if (name.length < 2) fail("CREW_NAME");
   const id = newId();
@@ -29,30 +29,34 @@ export async function createCrew(actor: Actor, input: { name: string; descriptio
   const batch = db().batch();
   batch.set(ref(C.crews, id), {
     name, description: input.description?.trim().slice(0, 500) || null, photo_url: input.photo_url ?? null, owner_id: actor.id, code,
-    join_mode: input.join_mode === "approval" ? "approval" : "open", members: 1, created_at: nowIso(),
+    join_mode: input.join_mode === "approval" ? "approval" : "open", visibility: input.visibility === "private" ? "private" : "public", members: 1, created_at: nowIso(),
   } satisfies Crew);
   batch.set(memberRef(id, actor.id), { crew_id: id, user_id: actor.id, role: "owner", status: "active", joined_at: nowIso() } satisfies CrewMember);
   await batch.commit();
   return { id, code };
 }
 
-export async function updateCrew(actor: Actor, id: string, patch: Partial<Pick<Crew, "name" | "description" | "join_mode" | "photo_url">>) {
+export async function updateCrew(actor: Actor, id: string, patch: Partial<Pick<Crew, "name" | "description" | "join_mode" | "photo_url" | "visibility">>) {
   if (!canManage(await crewMembership(id, actor.id))) fail("FORBIDDEN");
   const u: Partial<Crew> = {};
   if (patch.name !== undefined) { const n = patch.name.trim().slice(0, 60); if (n.length < 2) fail("CREW_NAME"); u.name = n; }
   if (patch.description !== undefined) u.description = patch.description?.trim().slice(0, 500) || null;
   if (patch.join_mode !== undefined) u.join_mode = patch.join_mode === "approval" ? "approval" : "open";
+  if (patch.visibility !== undefined) u.visibility = patch.visibility === "private" ? "private" : "public";
   if (patch.photo_url !== undefined) u.photo_url = patch.photo_url;
   await ref(C.crews, id).update(u);
 }
 
 // Open crews: you're in right away. Approval crews: you wait until an owner/admin accepts.
-export async function joinCrew(actor: Actor, id: string) {
+/** code: the crew's invite code (from its link). invited: came through a member's shared schedule. */
+export async function joinCrew(actor: Actor, id: string, via: { code?: string | null; invited?: boolean } = {}) {
   const c = await getCrew(id);
   if (!c) fail("NOT_FOUND");
   const cur = await crewMembership(id, actor.id);
   if (cur?.status === "active") return { status: "active" as const };
   if (cur?.status === "pending") return { status: "pending" as const };
+  // A private crew is invite-only: the invite link (its code) or a member's schedule link.
+  if (c!.visibility === "private" && !via.invited && String(via.code ?? "").toUpperCase() !== c!.code) fail("CREW_INVITE_ONLY");
   const status = c!.join_mode === "open" ? "active" : "pending";
   await memberRef(id, actor.id).set({ crew_id: id, user_id: actor.id, role: "member", status, joined_at: nowIso() } satisfies CrewMember);
   if (status === "active") await ref(C.crews, id).update({ members: FieldValue.increment(1) });
@@ -120,7 +124,7 @@ export async function myCrews(userId: string) {
 }
 
 export async function discoverCrews(limit = 30) {
-  return (await list<Crew>(col(C.crews).orderBy("members", "desc").limit(limit)));
+  return (await list<Crew>(col(C.crews).orderBy("members", "desc").limit(limit * 3))).filter((c) => c.visibility !== "private").slice(0, limit);
 }
 
 // Run days a crew has posted (appointments with crew_id), in a time window.

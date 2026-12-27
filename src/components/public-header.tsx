@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { WingLogo } from "@/components/logo";
 import { getCurrentUser } from "@/lib/auth";
+import { BackButton } from "@/components/back-button";
 
 export async function PublicHeader() {
   const user = await getCurrentUser();
@@ -10,7 +11,7 @@ export async function PublicHeader() {
       <nav className="flex items-center gap-4 text-sm">
         <Link href="/events" className="text-soft hover:text-paper">กิจกรรม</Link>
         {user ? (
-          <Link href="/app" className="rounded-full bg-lime px-4 py-2 font-semibold text-ink">เข้าแอป</Link>
+          <BackButton className="rounded-full bg-lime px-4 py-2 font-semibold text-ink" />
         ) : (
           <Link href="/login" className="rounded-full bg-lime px-4 py-2 font-semibold text-ink">เข้าสู่ระบบ</Link>
         )}

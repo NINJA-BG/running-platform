@@ -21,6 +21,7 @@ export async function createCrewAction(_: CrewState, form: FormData): Promise<Cr
     const r = await db.createCrew(actor, {
       name: String(form.get("name") ?? ""), description: String(form.get("description") ?? ""),
       join_mode: form.get("join_mode") === "approval" ? "approval" : "open",
+      visibility: form.get("visibility") === "private" ? "private" : "public",
     });
     id = r.id;
     const url = await photoFrom(form, id, actor.id);
@@ -38,7 +39,8 @@ export async function updateCrewAction(_: CrewState, form: FormData): Promise<Cr
     const url = await photoFrom(form, id, actor.id);
     await db.updateCrew(actor, id, {
       name: String(form.get("name") ?? ""), description: String(form.get("description") ?? ""),
-      join_mode: form.get("join_mode") === "approval" ? "approval" : "open", ...(url ? { photo_url: url } : {}),
+      join_mode: form.get("join_mode") === "approval" ? "approval" : "open",
+      visibility: form.get("visibility") === "private" ? "private" : "public", ...(url ? { photo_url: url } : {}),
     });
   } catch (e) {
     return { error: friendlyError(e) };
@@ -53,7 +55,7 @@ export async function joinCrewAction(form: FormData) {
   const { actor } = await me(from);
   let q = "";
   try {
-    const r = await db.joinCrew(actor, id);
+    const r = await db.joinCrew(actor, id, { code: form.get("code") ? String(form.get("code")) : null });
     q = r.status === "active" ? "joined=1" : "pending=1";
   } catch (e) {
     q = `error=${encodeURIComponent(friendlyError(e))}`;

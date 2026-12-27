@@ -190,6 +190,8 @@ export type GroupPhoto = { group_id: string; url: string; path: string; tags: Ph
 export type Crew = {
   name: string; description: string | null; photo_url: string | null; owner_id: string; code: string;
   join_mode: "open" | "approval"; members: number; created_at: string;
+  /** public: listed for everyone to find; private: only people with an invite link can see or join. */
+  visibility?: "public" | "private";
 };
 export type CrewRole = "owner" | "admin" | "member";
 export type CrewMember = { crew_id: string; user_id: string; role: CrewRole; status: "active" | "pending"; joined_at: string };

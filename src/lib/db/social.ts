@@ -366,7 +366,7 @@ export async function joinPlan(actor: Actor, shareId: string) {
     const { crewMembership, joinCrew } = await import("./crews");
     const m = await crewMembership(p!.crewId, actor.id);
     if (m?.status !== "active") {
-      const r = await joinCrew(actor, p!.crewId);
+      const r = await joinCrew(actor, p!.crewId, { invited: true });
       if (r.status !== "active") fail("CREW_MEMBERS_ONLY");
     }
   }

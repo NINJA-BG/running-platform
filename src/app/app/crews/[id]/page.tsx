@@ -38,6 +38,19 @@ export default async function CrewPage({ params, searchParams }: {
     crewDays(id, new Date(now - 45 * 86400e3).toISOString(), new Date(now - 3 * 3600e3).toISOString()),
   ]);
   const active = me?.status === "active";
+  // A private crew shows nothing to people who weren't invited (the invite link is /c/{code}).
+  if (crew.visibility === "private" && !me && user.role !== "admin") {
+    return (
+      <main className="mx-auto flex max-w-xl flex-col gap-4 pb-12">
+        <PageHead title="แก๊งวิ่ง" back="/app/crews" />
+        <div className="mx-5 flex flex-col items-center gap-3 rounded-2xl border border-line bg-card px-5 py-10 text-center">
+          <CrewAvatar name={crew.name} url={crew.photo_url} size={64} />
+          <h1 className="font-display text-xl font-semibold">{crew.name}</h1>
+          <p className="text-sm text-muted">แก๊งนี้เป็นแบบเฉพาะคนที่เชิญ ขอลิงก์หรือ QR เชิญจากสมาชิกในแก๊งเพื่อเข้าร่วม</p>
+        </div>
+      </main>
+    );
+  }
   const manager = canManage(me);
   const tab = sp.tab === "members" ? "members" : sp.tab === "settings" && manager ? "settings" : "schedule";
   const signups = await daySignups(upcoming.map((d) => d.id));
@@ -54,7 +67,7 @@ export default async function CrewPage({ params, searchParams }: {
         <CrewAvatar name={crew.name} url={crew.photo_url} size={72} />
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-2xl font-semibold leading-tight">{crew.name}</h1>
-          <p className="mt-1 flex items-center gap-1.5 text-sm text-muted"><UsersIcon size={15} />{crew.members} คน · {crew.join_mode === "open" ? "จอยได้ทันที" : "ต้องขออนุมัติ"}</p>
+          <p className="mt-1 flex items-center gap-1.5 text-sm text-muted"><UsersIcon size={15} />{crew.members} คน · {crew.visibility === "private" ? "เฉพาะคนที่เชิญ" : "สาธารณะ"} · {crew.join_mode === "open" ? "จอยได้ทันที" : "ต้องขออนุมัติ"}</p>
         </div>
       </header>
       {crew.description && <p className="whitespace-pre-line px-5 text-sm text-soft">{crew.description}</p>}
@@ -186,7 +199,7 @@ export default async function CrewPage({ params, searchParams }: {
 
       {tab === "settings" && manager && (
         <div className="flex flex-col gap-6 px-5">
-          <CrewForm action={updateCrewAction} submitLabel="บันทึกการตั้งค่า" init={{ id, name: crew.name, description: crew.description, join_mode: crew.join_mode, photo_url: crew.photo_url }} />
+          <CrewForm action={updateCrewAction} submitLabel="บันทึกการตั้งค่า" init={{ id, name: crew.name, description: crew.description, join_mode: crew.join_mode, visibility: crew.visibility ?? "public", photo_url: crew.photo_url }} />
           {me?.role === "owner" && (
             <form action={deleteCrewAction}>
               <input type="hidden" name="id" value={id} />

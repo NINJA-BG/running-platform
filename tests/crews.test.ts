@@ -24,6 +24,16 @@ describe("crews", () => {
     expect((await dbm.crewMembership(closed.id, b.id))!.status).toBe("active");
     expect((await dbm.listNotifications(b.id)).some((n) => n.title.includes("เข้าแก๊ง"))).toBe(true);
     expect(await code(dbm.removeMember(boss, closed.id, boss.id))).toBe("CREW_OWNER_LEAVE");
+
+    // Private: not listed, invite link only.
+    const secret = await dbm.createCrew(boss, { name: "แก๊งลับ", join_mode: "open", visibility: "private" });
+    expect((await dbm.discoverCrews()).some((c) => c.id === secret.id)).toBe(false);
+    expect((await dbm.discoverCrews()).some((c) => c.id === open.id)).toBe(true);
+    expect(await code(dbm.joinCrew(out, secret.id))).toBe("CREW_INVITE_ONLY");
+    expect(await code(dbm.joinCrew(out, secret.id, { code: "WRONG1" }))).toBe("CREW_INVITE_ONLY");
+    expect((await dbm.joinCrew(out, secret.id, { code: secret.code.toLowerCase() })).status).toBe("active");
+    await dbm.updateCrew(boss, secret.id, { visibility: "public" });
+    expect((await dbm.getCrew(secret.id))!.visibility).toBe("public");
   });
 
   it("posts a schedule, members join days, results come from their runs", async () => {
