@@ -26,6 +26,8 @@ describe("widget feed", () => {
     expect(f.avgWeekM).toBe(2000);
     expect(f.last!.m).toBe(5000);
     expect(f.upcoming).toEqual([]);
+    expect(f.races).toEqual([]);
+    expect(f.racesNew).toBe(0);
     expect(JSON.stringify(f)).not.toMatch(/path|location|hr/);
   });
 });

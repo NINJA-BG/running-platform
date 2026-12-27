@@ -2,6 +2,7 @@ import "server-only";
 import { C, col, list, type WithId } from "./core";
 import { profileByUsername } from "./users";
 import { myAppointments } from "./social";
+import { homeRaces, isNewRace } from "./races";
 import type { RunSession } from "./types";
 
 const DAY = 86400e3, BKK = 7 * 3600e3;
@@ -37,8 +38,14 @@ export async function widgetFeed(username: string, nowMs: number) {
     .sort((a, b) => a.start_at.localeCompare(b.start_at));
   const going = goingAll[0];
   const urlOf = (a: (typeof goingAll)[number]) => (a.crew_id ? `/app/crews/${a.crew_id}/day/${a.id}` : `/plan/${a.series_id ?? a.id}`);
+  // Races from the Thai calendar: new ones first, then the soonest (the runner's province if set).
+  const near = await homeRaces(p.city, nowMs, 8).catch(() => null);
+  const races = (near?.races ?? []).map((r) => ({ title: r.title, date: r.start_date, end: r.end_date, province: r.province, km: r.distances_km.slice(0, 4), url: r.url, isNew: isNewRace(r, nowMs) }));
   return {
     name: p.display_name,
+    races,
+    racesNew: near?.fresh ?? 0,
+    racesProvince: near?.province ?? null,
     today: bkkKey(nowMs),
     week: days.map((d) => ({ date: d.date, m: Math.round(d.m) })),
     weekM: Math.round(weekM),
