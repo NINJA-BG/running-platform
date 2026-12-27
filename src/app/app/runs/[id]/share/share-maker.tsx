@@ -50,7 +50,8 @@ function Thumb({ id, label, run, group, logoImg, opts, on, onPick, ready, checke
   );
 }
 
-export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: ShareGroup | null; profileUrl: string | null }) {
+type CrewOpt = { id: string; name: string; logo: string | null };
+export function ShareMaker({ run, group, profileUrl, crews = [], crewId = null }: { run: ShareRun; group: ShareGroup | null; profileUrl: string | null; crews?: CrewOpt[]; crewId?: string | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const templates = availableTemplates(run);
   const [tpl, setTpl] = useState<TemplateId>(templates[0].id);
@@ -60,6 +61,7 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
   const [numColor, setNumColor] = useState<string | null>(null);
   const [lang, setLang] = useState<Lang>("en");
   const [src, setSrc] = useState<"me" | "group">("me");
+  const team = src === "group" && group ? group : null;
   const [show, setShow] = useState({ route: true, pace: true, caption: false });
   const [msg, setMsg] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -69,9 +71,13 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
   const meta = templates.find((x) => x.id === tpl) ?? templates[0];
   const teamTemplates = TEAM_TEMPLATES.filter((x) => !x.needsRoute || hasRoute);
   const [teamTpl, setTeamTpl] = useState<TeamId>(teamTemplates[0].id);
-  const [badgeOn, setBadgeOn] = useState(Boolean(group?.crew));
-  const [logoImg, setLogoImg] = useState<HTMLImageElement | null>(null);
-  const team = src === "group" && group ? group : null;
+  // Which crew's logo goes on my picture (any crew I'm in); the crew of this run's day by default.
+  const [badgeCrew, setBadgeCrew] = useState<string | null>(crewId);
+  const chosen = crews.find((c) => c.id === badgeCrew) ?? null;
+  const [logos, setLogos] = useState<Record<string, HTMLImageElement>>({});
+  const logoUrl = team ? group?.logo ?? null : chosen?.logo ?? null;
+  const logoImg = logoUrl ? logos[logoUrl] ?? null : null;
+
   const curId: AnyId = team ? teamTpl : meta.id;
   const onMap = team ? teamTpl === "teamMap" : tpl === "map";
   const mapImg = maps[tone];
@@ -84,11 +90,11 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
   }, [hasRoute, tone, maps, run.route]);
 
   useEffect(() => {
-    if (!group?.logo) return;
+    if (!logoUrl || logos[logoUrl]) return;
     const im = new Image();
-    im.onload = () => setLogoImg(im);
-    im.src = group.logo;
-  }, [group?.logo]);
+    im.onload = () => setLogos((x) => ({ ...x, [logoUrl]: im }));
+    im.src = logoUrl;
+  }, [logoUrl, logos]);
 
   useEffect(() => {
     Promise.all([document.fonts.load("italic 800 80px Kanit"), document.fonts.load("700 60px Kanit"), document.fonts.load("600 60px Kanit"), document.fonts.load("500 40px 'IBM Plex Sans Thai'"), document.fonts.load("600 40px 'IBM Plex Sans Thai'")])
@@ -96,7 +102,7 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
   }, []);
 
   const opts: DrawOpts = { fill, routeColor, numColor, lang, pace: show.pace, caption: show.caption, mapImg: mapImg && mapImg !== "failed" ? mapImg : null,
-    badge: !team && group && badgeOn ? { name: group.name, img: logoImg } : null };
+    badge: !team && chosen ? { name: chosen.name, img: logoImg } : null };
   const draw = () => paint(canvas.current, run, team, curId, opts, logoImg);
   useEffect(() => {
     if (ready) paint(canvas.current, run, team, curId, opts, logoImg);
@@ -172,8 +178,16 @@ export function ShareMaker({ run, group, profileUrl }: { run: ShareRun; group: S
           </div>
         </section>
       )}
-      {!isGroup && group && (
-        <button type="button" aria-pressed={badgeOn} onClick={() => setBadgeOn((v) => !v)} className={`min-h-10 w-fit rounded-full border px-4 text-[13px] ${badgeOn ? "border-lime bg-lime-soft text-lime" : "border-line-2 text-muted"}`}>{badgeOn ? "✓ " : ""}ใส่โลโก้{group.crew ? "แก๊ง" : "กลุ่ม"} {group.name}</button>
+      {!isGroup && crews.length > 0 && (
+        <fieldset>
+          <legend className="mb-2 text-[13px] font-semibold">โลโก้แก๊งบนภาพ</legend>
+          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
+            <button type="button" aria-pressed={!badgeCrew} onClick={() => setBadgeCrew(null)} className={`min-h-10 shrink-0 rounded-full border px-4 text-[13px] ${!badgeCrew ? "border-lime bg-lime-soft font-semibold text-lime" : "border-line-2 text-muted"}`}>ไม่ใส่</button>
+            {crews.map((c) => (
+              <button key={c.id} type="button" aria-pressed={badgeCrew === c.id} onClick={() => setBadgeCrew(c.id)} className={`min-h-10 shrink-0 rounded-full border px-4 text-[13px] ${badgeCrew === c.id ? "border-lime bg-lime-soft font-semibold text-lime" : "border-line-2"}`}>{c.name}</button>
+            ))}
+          </div>
+        </fieldset>
       )}
       {!isGroup && (
         <section aria-label="เลือกแบบ">

@@ -31,6 +31,7 @@ export default async function CrewDay({ params, searchParams }: { params: Promis
   const finished = signed.filter((x) => x.session);
   const mine = signed.some((x) => x.user_id === user.id);
   const inDay = r.rows.some((x) => x.user_id === user.id);
+  const myRun = r.rows.find((x) => x.user_id === user.id)?.session ?? null;
   const total = finished.reduce((a, x) => a + x.session!.distance_m, 0);
   const shareId = d.series_id ?? d.id;
   const url = await absoluteUrl(`/plan/${shareId}`);
@@ -112,6 +113,16 @@ export default async function CrewDay({ params, searchParams }: { params: Promis
               </figcaption>
             </figure>
           ))}
+        </section>
+      )}
+
+      {started && (
+        <section aria-labelledby="img-h" className="mx-5 flex flex-col gap-2 rounded-2xl border border-lime/40 bg-card p-4">
+          <h2 id="img-h" className="font-semibold">ภาพรวมแก๊งวันนี้</h2>
+          <p className="text-sm text-muted">ภาพแชร์พร้อมโลโก้ {crew.name} · แผนที่และเส้นทางของคุณ · อันดับระยะของทุกคน</p>
+          {myRun
+            ? <Link href={`/app/runs/${myRun.id}/share?day=${d.id}`} className="flex min-h-12 items-center justify-center rounded-full bg-lime font-semibold text-ink">สร้างภาพแชร์ของแก๊ง</Link>
+            : <p className="text-sm">บันทึกการวิ่งของคุณในวันนี้ก่อน แล้วสร้างภาพแชร์ของแก๊งได้</p>}
         </section>
       )}
 
