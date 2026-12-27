@@ -1,4 +1,5 @@
 import { kickScheduler, kickStrava } from "@/lib/scheduler";
+import { RaceFee } from "@/components/race-fee";
 import { RunEventButton } from "@/components/run-event-button";
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
@@ -135,6 +136,7 @@ export default async function RunnerHome() {
                   <span className="flex flex-1 flex-col gap-0.5 p-3">
                     <span className="line-clamp-2 text-sm font-semibold leading-snug">{r.title}</span>
                     <span className="line-clamp-1 text-xs text-muted">{[r.province, r.distances_km.length ? r.distances_km.map((k) => `${k}K`).join(" ") : r.distances].filter(Boolean).join(" · ")}</span>
+                    <span className="mt-1 flex"><RaceFee small free={r.is_free} price={r.min_price} /></span>
                   </span>
                 </a>
               </li>

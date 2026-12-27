@@ -67,3 +67,19 @@ describe("PATRUNNING races", () => {
     expect((await dbm.homeRaces("ภูเก็ต", now, 3)).province).toBeNull();
   });
 });
+
+import { isRaceClosed, toRace } from "@/lib/db/races";
+describe("closed and fees", () => {
+  const now = Date.parse("2026-12-28T05:00:00Z");
+  it("hides races whose registration closed or whose close date passed", () => {
+    expect(isRaceClosed({ reg_status: "closed", reg_close: null }, now)).toBe(true);
+    expect(isRaceClosed({ reg_status: "open", reg_close: "2026-12-27" }, now)).toBe(true);
+    expect(isRaceClosed({ reg_status: "open", reg_close: "2026-12-28" }, now)).toBe(false);
+    expect(isRaceClosed({ reg_status: null, reg_close: null }, now)).toBe(false);
+  });
+  it("keeps the lowest listed fee", () => {
+    const r = toRace({ id: 1, title: "A", start_date: "2027-01-10", prices: [{ name: "10K", price: 650, early: 590 }, { name: "5K", price: "450 บาท" }, { name: "วิ่งฟรี", price: null }] }, "x");
+    expect(r?.min_price).toBe(450);
+    expect(toRace({ id: 2, title: "B", start_date: "2027-01-10", prices: [] }, "x")?.min_price).toBeNull();
+  });
+});

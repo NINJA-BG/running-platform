@@ -3,19 +3,21 @@ import { PublicHeader } from "@/components/public-header";
 import { Alert, Empty } from "@/components/ui";
 import { isFirebaseConfigured } from "@/lib/config";
 import { getCurrentUser } from "@/lib/auth";
-import { isNewRace, listRaces, raceSyncInfo, type RaceFilter } from "@/lib/db";
+import { isNewRace, isRaceClosed, listRaces, raceSyncInfo, type RaceFilter } from "@/lib/db";
+import { RaceFee } from "@/components/race-fee";
 import { syncRacesNow } from "@/app/actions/admin";
 import { kickScheduler } from "@/lib/scheduler";
 import { nowMs } from "@/lib/time";
 
 export const metadata = { title: "งานวิ่งทั่วไทย" };
 
-const DIST = [["", "ทุกระยะ"], ["5k", "5K"], ["10k", "10K"], ["half", "ฮาล์ฟ"], ["full", "มาราธอน"], ["ultra", "อัลตร้า"], ["trail", "เทรล"], ["free", "ฟรี"], ["virtual", "Virtual"]] as const;
+const DIST = [["", "ทุกระยะ"], ["free", "วิ่งฟรี"], ["5k", "5K"], ["10k", "10K"], ["half", "ฮาล์ฟ"], ["full", "มาราธอน"], ["ultra", "อัลตร้า"], ["trail", "เทรล"], ["virtual", "Virtual"]] as const;
 const TH_MONTH = new Intl.DateTimeFormat("th-TH", { month: "long", year: "numeric", timeZone: "UTC" });
 const TH_DAY = new Intl.DateTimeFormat("th-TH", { weekday: "short", day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
+const TH_SHORT = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "UTC" });
 const day = (d: string) => TH_DAY.format(new Date(d + "T00:00:00Z"));
 
-export default async function RacesPage({ searchParams }: { searchParams: Promise<{ month?: string; province?: string; distance?: string; q?: string; new?: string; ok?: string; error?: string }> }) {
+export default async function RacesPage({ searchParams }: { searchParams: Promise<{ month?: string; province?: string; distance?: string; q?: string; new?: string; closed?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams;
   kickScheduler();
   const f: RaceFilter = {
@@ -24,6 +26,7 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
     distance: DIST.some(([k]) => k && k === sp.distance) ? (sp.distance as RaceFilter["distance"]) : undefined,
     q: sp.q?.slice(0, 80) || undefined,
     fresh: sp.new === "1",
+    closed: sp.closed === "1",
   };
   const now = nowMs();
   const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(now + 7 * 3600e3); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + i); return d.toISOString().slice(0, 7); });
@@ -34,9 +37,10 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
   if (isFirebaseConfigured()) {
     try { [data, info] = await Promise.all([listRaces(f, now), raceSyncInfo()]); } catch (e) { console.error(e); failed = true; }
   }
+  const free = (data?.races ?? []).filter((r) => r.is_free).slice(0, 5);
   const qs = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
-    const all = { month: f.month, province: f.province, distance: f.distance, q: f.q, new: f.fresh ? "1" : undefined, ...patch };
+    const all = { month: f.month, province: f.province, distance: f.distance, q: f.q, new: f.fresh ? "1" : undefined, closed: f.closed ? "1" : undefined, ...patch };
     for (const [k, v] of Object.entries(all)) if (v) p.set(k, v);
     const s = p.toString();
     return s ? `/races?${s}` : "/races";
@@ -77,7 +81,7 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
             className={`shrink-0 rounded-full border px-4 py-2 text-sm ${f.fresh ? "border-lime bg-lime font-semibold text-ink" : "border-lime text-lime"}`}>มาใหม่{data?.freshCount ? ` ${data.freshCount}` : ""}</Link>
           {DIST.map(([k, label]) => (
             <Link key={k || "all"} href={qs({ distance: k || undefined })} aria-current={(f.distance ?? "") === k ? "page" : undefined}
-              className={`shrink-0 rounded-full border px-4 py-2 text-sm ${(f.distance ?? "") === k ? "border-lime bg-lime-soft font-semibold text-lime" : "border-line text-muted"}`}>{label}</Link>
+              className={`shrink-0 rounded-full border px-4 py-2 text-sm ${(f.distance ?? "") === k ? "border-lime bg-lime-soft font-semibold text-lime" : k === "free" ? "border-lime/60 font-semibold text-lime" : "border-line text-muted"}`}>{label}</Link>
           ))}
         </nav>
 
@@ -87,7 +91,23 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
             <Empty title={f.fresh ? "ยังไม่มีงานใหม่ใน 7 วันนี้" : info?.at ? "ไม่พบงานที่ตรงกับตัวกรอง" : "กำลังเตรียมปฏิทินงานวิ่ง"}>{f.fresh ? "พองานใหม่เข้ามา ระบบจะแจ้งเตือนและขึ้นป้าย \"ใหม่\" ให้" : info?.at ? "ลองเปลี่ยนเดือน จังหวัด หรือระยะ" : "ระบบจะดึงงานวิ่งจาก PATRUNNING ให้อัตโนมัติ ลองเปิดหน้านี้อีกครั้งในอีกสักครู่"}</Empty>
           ) : (
             <>
-              <p className="text-sm text-muted">{data.total} งาน{data.total > data.races.length ? ` · แสดง ${data.races.length} งานแรก` : ""}</p>
+              <p className="text-sm text-muted">{data.total} งาน{data.total > data.races.length ? ` · แสดง ${data.races.length} งานแรก` : ""}{data.closedCount > 0 && (f.closed
+                ? <> · <Link href={qs({ closed: undefined })} className="text-lime">ซ่อนงานที่ปิดรับแล้ว</Link></>
+                : <> · ซ่อนงานที่ปิดรับสมัครแล้ว {data.closedCount} งาน <Link href={qs({ closed: "1" })} className="text-lime">แสดง</Link></>)}</p>
+              {!f.distance && !f.fresh && !f.q && free.length > 0 && (
+                <section aria-labelledby="free-h" className="flex flex-col gap-2 rounded-2xl border border-lime/40 bg-lime-soft p-4">
+                  <div className="flex items-center justify-between"><h2 id="free-h" className="font-semibold text-lime">วิ่งฟรี ไม่มีค่าสมัคร</h2><Link href={qs({ distance: "free" })} className="text-sm text-lime">ดูทั้งหมด ›</Link></div>
+                  <ul className="flex flex-col divide-y divide-line">
+                    {free.map((r) => (
+                      <li key={r.id}><a href={r.url} target="_blank" rel="noopener" className="flex min-h-12 items-center gap-3 py-2">
+                        <span className="w-16 shrink-0 text-xs font-semibold text-lime">{TH_SHORT.format(new Date(r.start_date + "T00:00:00Z"))}</span>
+                        <span className="min-w-0 flex-1"><span className="line-clamp-1 text-sm font-medium">{r.title}</span><span className="line-clamp-1 text-xs text-muted">{r.is_virtual ? "Virtual Run" : r.province ?? r.venue ?? ""}</span></span>
+                        <span className="text-muted">↗</span>
+                      </a></li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {data.races.map((r) => (
                   <li key={r.id} className="flex flex-col overflow-hidden rounded-2xl border border-line bg-card">
@@ -104,9 +124,10 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
                       <p className="line-clamp-1 text-sm text-muted">{r.is_virtual ? "Virtual Run · วิ่งที่ไหนก็ได้" : [r.venue, r.province].filter(Boolean).join(" · ") || "-"}</p>
                       {(r.distances || r.distances_km.length > 0) && <p className="line-clamp-1 text-sm">{r.distances_km.length ? r.distances_km.map((k) => `${k} กม.`).join(" · ") : r.distances}</p>}
                       <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
-                        {r.is_free && <span className="rounded-full bg-lime-soft px-2.5 py-1 text-xs font-semibold text-lime">ฟรี</span>}
+                        <RaceFee free={r.is_free} price={r.min_price} />
                         {r.is_trail && <span className="rounded-full border border-line-2 px-2.5 py-1 text-xs">เทรล</span>}
-                        {r.reg_status && <span className="rounded-full border border-line-2 px-2.5 py-1 text-xs text-muted">{r.reg_status === "open" ? "เปิดรับสมัคร" : r.reg_status === "closed" ? "ปิดรับสมัคร" : r.reg_status === "soon" ? "ใกล้เปิดรับ" : r.reg_status}</span>}
+                        {isRaceClosed(r, now) ? <span className="rounded-full bg-[#3a1d1d] px-2.5 py-1 text-xs font-semibold text-[#ff8a8a]">ปิดรับสมัครแล้ว</span>
+                          : r.reg_status && <span className="rounded-full border border-line-2 px-2.5 py-1 text-xs text-muted">{r.reg_status === "open" ? (r.reg_close ? `รับสมัครถึง ${day(r.reg_close.slice(0, 10))}` : "เปิดรับสมัคร") : r.reg_status === "soon" ? "ใกล้เปิดรับ" : r.reg_status}</span>}
                       </div>
                       <div className="grid grid-cols-2 gap-2 pt-2">
                         <a href={r.url} target="_blank" rel="noopener" className="flex min-h-10 items-center justify-center rounded-xl border border-line-2 text-sm">รายละเอียด ↗</a>

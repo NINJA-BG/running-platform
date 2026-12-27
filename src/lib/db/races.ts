@@ -29,6 +29,8 @@ export type Race = {
   image: string | null;
   reg_status: string | null;
   reg_close: string | null;
+  /** Lowest listed entry fee in baht, when the organizer gave one. */
+  min_price?: number | null;
   modified: string;
   first_seen: string;
   /** Set only when a race shows up after the first import: drives the "ใหม่" badge and the alert. */
@@ -60,21 +62,33 @@ export function toRace(r: Raw, now: string): Race | null {
     distances: str(r.distances, 200), distances_km: km,
     organizer: str(r.organizer, 120), image: https(r.image),
     reg_status: str(reg?.status, 40), reg_close: str(reg?.close_date, 25),
+    min_price: minPrice(r.prices),
     modified: str(r.modified, 40) ?? now, first_seen: now,
   };
 }
+
+function minPrice(v: unknown): number | null {
+  if (!Array.isArray(v)) return null;
+  const n = (v as Raw[]).flatMap((p) => [p?.price, p?.early]).map((x) => (typeof x === "number" ? x : typeof x === "string" ? Number(x.replace(/[^\d.]/g, "")) : NaN)).filter((x) => Number.isFinite(x) && x > 0 && x < 100000);
+  return n.length ? Math.min(...n) : null;
+}
+
+/** Registration is over: the source says so, or its close date has passed (Bangkok day). */
+export const isRaceClosed = (r: Pick<Race, "reg_status" | "reg_close">, nowMs = Date.now()) =>
+  r.reg_status === "closed" || Boolean(r.reg_close && /^\d{4}-\d{2}-\d{2}/.test(r.reg_close) && r.reg_close.slice(0, 10) < bkkDay(nowMs));
 
 const bkkDay = (ms: number) => new Date(ms + 7 * 3600e3).toISOString().slice(0, 10);
 
 /** Pulls races changed since the last sync (all upcoming ones the first time), at most once every 6 hours. */
 export async function syncRaces(now = Date.now(), { force = false, fetcher = fetch } = {}) {
   const metaRef = ref(C.meta, "races_sync");
-  const meta = await getDoc<{ last_run: number; modified_since: string | null }>(C.meta, "races_sync");
-  if (!force && meta && now - meta.last_run < 6 * 3600e3) return { ran: false as const };
+  const meta = await getDoc<{ last_run: number; modified_since: string | null; schema?: number }>(C.meta, "races_sync");
+  const refill = Boolean(meta?.modified_since) && meta?.schema !== 2;
+  if (!force && !refill && meta && now - meta.last_run < 6 * 3600e3) return { ran: false as const };
   await metaRef.set({ last_run: now, modified_since: meta?.modified_since ?? null }, { merge: true });
   const nowIsoStr = new Date(now).toISOString();
   const params = new URLSearchParams({ from: bkkDay(now - 86400e3), to: bkkDay(now + 365 * 86400e3), per_page: "100" });
-  if (meta?.modified_since) params.set("modified_since", meta.modified_since);
+  if (meta?.modified_since && !refill) params.set("modified_since", meta.modified_since);
   let added = 0, updated = 0, newest = meta?.modified_since ?? null;
   const firstImport = !meta?.modified_since;
   const fresh: { id: string; title: string; start_date: string; province: string | null }[] = [];
@@ -94,14 +108,14 @@ export async function syncRaces(now = Date.now(), { force = false, fetcher = fet
       else {
         batch.set(ref(C.races, id), firstImport ? r : { ...r, added_at: nowIsoStr });
         added++;
-        if (!firstImport && r.end_date >= bkkDay(now)) fresh.push({ id, title: r.title, start_date: r.start_date, province: r.province });
+        if (!firstImport && r.end_date >= bkkDay(now) && !isRaceClosed(r, now)) fresh.push({ id, title: r.title, start_date: r.start_date, province: r.province });
       }
       if (!newest || r.modified > newest) newest = r.modified;
     });
     await batch.commit();
     if (rows.length < 100) break;
   }
-  await metaRef.set({ last_run: now, modified_since: newest, at: nowIsoStr, added, updated }, { merge: true });
+  await metaRef.set({ last_run: now, modified_since: newest, at: nowIsoStr, added, updated, schema: 2 }, { merge: true });
   // A first full import is not "new": only tell people about races added on later syncs.
   if (fresh.length) await tellNewRaces(fresh);
   return { ran: true as const, added, updated };
@@ -118,7 +132,7 @@ async function tellNewRaces(fresh: { id: string; title: string; start_date: stri
   for (const u of users) await notify(u.id, "race_new", title.slice(0, 120), body.slice(0, 300), "/races?new=1").catch(() => {});
 }
 
-export type RaceFilter = { month?: string; province?: string; distance?: "5k" | "10k" | "half" | "full" | "ultra" | "trail" | "free" | "virtual"; q?: string; fresh?: boolean };
+export type RaceFilter = { month?: string; province?: string; distance?: "5k" | "10k" | "half" | "full" | "ultra" | "trail" | "free" | "virtual"; q?: string; fresh?: boolean; closed?: boolean };
 const NEW_FOR = 7 * 86400e3;
 export const isNewRace = (r: Pick<Race, "added_at">, nowMs = Date.now()) => Boolean(r.added_at && nowMs - Date.parse(r.added_at) < NEW_FOR);
 
@@ -128,7 +142,10 @@ const inBand = (km: number[], d: RaceFilter["distance"]) =>
 /** Upcoming races, soonest first, filtered in memory (no composite indexes). */
 export async function listRaces(f: RaceFilter, nowMs = Date.now(), limit = 60) {
   const today = bkkDay(nowMs);
-  const rows = await list<WithId<Race>>(col(C.races).where("end_date", ">=", today).orderBy("end_date").limit(1500));
+  const all = await list<WithId<Race>>(col(C.races).where("end_date", ">=", today).orderBy("end_date").limit(1500));
+  const closedCount = all.filter((r) => isRaceClosed(r, nowMs)).length;
+  // Races whose registration is over are left out unless asked for.
+  const rows = f.closed ? all : all.filter((r) => !isRaceClosed(r, nowMs));
   const q = f.q?.trim().toLowerCase();
   const out = rows
     .filter((r) => !f.month || (r.start_date <= `${f.month}-31` && r.end_date >= `${f.month}-01`))
@@ -139,7 +156,7 @@ export async function listRaces(f: RaceFilter, nowMs = Date.now(), limit = 60) {
     .sort((a, b) => f.fresh ? (b.added_at ?? "").localeCompare(a.added_at ?? "") : a.is_virtual === b.is_virtual ? a.start_date.localeCompare(b.start_date) : a.is_virtual ? 1 : -1);
   const freshCount = rows.filter((r) => isNewRace(r, nowMs)).length;
   const provinces = [...new Map(rows.filter((r) => r.province_slug && r.province).map((r) => [r.province_slug!, r.province!])).entries()].sort((a, b) => a[1].localeCompare(b[1], "th"));
-  return { races: out.slice(0, limit), total: out.length, provinces, freshCount };
+  return { races: out.slice(0, limit), total: out.length, provinces, freshCount, closedCount };
 }
 
 export const getRace = (id: string) => getDoc<Race>(C.races, id);
@@ -152,8 +169,9 @@ export async function homeRaces(city: string | null | undefined, nowMs = Date.no
   const c = (city ?? "").replace(/^จังหวัด|^จ\.\s*/, "").trim().toLowerCase();
   const prov = c ? provinces.find(([slug, name]) => name.toLowerCase().includes(c) || c.includes(name.toLowerCase()) || slug === c) : undefined;
   const mine = prov ? onsite.filter((r) => r.province_slug === prov[0]) : [];
-  // New races (from the last 7 days) lead the strip.
-  const lead = (xs: WithId<Race>[]) => [...xs.filter((r) => isNewRace(r, nowMs)), ...xs.filter((r) => !isNewRace(r, nowMs))];
+  // New races (from the last 7 days) lead the strip, then free ones, then the rest by date.
+  const rank = (r: Race) => (isNewRace(r, nowMs) ? 0 : r.is_free ? 1 : 2);
+  const lead = (xs: WithId<Race>[]) => xs.map((r, i) => [r, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([r]) => r);
   const fresh = races.filter((r) => isNewRace(r, nowMs)).length;
   return mine.length >= 2
     ? { races: lead(mine).slice(0, n), province: prov![1], provinceSlug: prov![0], fresh }
