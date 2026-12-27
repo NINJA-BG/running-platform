@@ -27,7 +27,8 @@ describe("PATRUNNING races", () => {
 
   it("syncs pages, then only changes; notifies opted-in runners of later additions", async () => {
     await dbm.ensureUser("rf", "rf@x.th", "fan");
-    await fake.doc("prefs/rf").set({ race_new: true }, { merge: true });
+    await dbm.ensureUser("off", "off@x.th", "quiet");
+    await fake.doc("prefs/off").set({ race_new: false }, { merge: true });
     const calls: string[] = [];
     const page = (rows: unknown[]) => ({ ok: true, status: 200, json: async () => rows });
     const first = vi.fn(async (url: string) => { calls.push(url); return /[?&]page=1(&|$)/.test(url) ? page(Array.from({ length: 100 }, (_, i) => raw(100 + i, "2027-02-01"))) : page([raw(300, "2027-03-05", { is_trail: true, distances_km: [21] })]); });
@@ -42,7 +43,15 @@ describe("PATRUNNING races", () => {
     const b = await dbm.syncRaces(now + 7 * 3600e3, { fetcher: later as unknown as typeof fetch });
     expect(b).toMatchObject({ added: 1, updated: 1 });
     expect(String(later.mock.calls[0][0])).toContain("modified_since=");
-    expect((await dbm.listNotifications("rf"))[0].title).toBe("มีงานวิ่งใหม่ 1 งาน");
+    const n = (await dbm.listNotifications("rf"))[0];
+    expect(n.title).toBe("งานวิ่งใหม่: งานวิ่ง 400");
+    expect(n.body).toBe("20 ม.ค. · กรุงเทพมหานคร");
+    expect(n.link).toBe("/races?new=1");
+    expect((await dbm.listNotifications("off")).length).toBe(0); // turned it off
+    expect((await dbm.getRace("patrunning-400"))!.added_at).toBeTruthy();
+    expect((await dbm.getRace("patrunning-101"))!.added_at).toBeUndefined(); // first import is not "new"
+    expect((await dbm.listRaces({ fresh: true }, now + 7 * 3600e3)).races.map((r) => r.source_id)).toEqual([400]);
+    expect((await dbm.homeRaces(null, now + 7 * 3600e3, 3)).races[0].source_id).toBe(400);
     expect((await dbm.getRace("patrunning-100"))!.title).toBe("เปลี่ยนชื่อ");
 
     const all = await dbm.listRaces({}, now);

@@ -26,12 +26,12 @@ export type Profile = {
 export type Prefs = {
   event_open: boolean; due: boolean; invite: boolean; appointment: boolean; follow: boolean;
   goal: boolean; result: boolean; km_split: boolean; vibrate: boolean; quiet_hours: boolean;
-  /** Opt-in: a daily note when new races appear in the Thai race calendar. */
+  /** A note when new races appear in the Thai race calendar (on unless turned off). */
   race_new?: boolean;
 };
 export const DEFAULT_PREFS: Prefs = {
   event_open: true, due: true, invite: true, appointment: true, follow: true,
-  goal: true, result: true, km_split: true, vibrate: true, quiet_hours: true, race_new: false,
+  goal: true, result: true, km_split: true, vibrate: true, quiet_hours: true, race_new: true,
 };
 
 export type OrgStatus = "pending" | "approved" | "suspended";

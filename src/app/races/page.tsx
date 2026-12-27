@@ -3,7 +3,7 @@ import { PublicHeader } from "@/components/public-header";
 import { Alert, Empty } from "@/components/ui";
 import { isFirebaseConfigured } from "@/lib/config";
 import { getCurrentUser } from "@/lib/auth";
-import { listRaces, raceSyncInfo, type RaceFilter } from "@/lib/db";
+import { isNewRace, listRaces, raceSyncInfo, type RaceFilter } from "@/lib/db";
 import { syncRacesNow } from "@/app/actions/admin";
 import { kickScheduler } from "@/lib/scheduler";
 import { nowMs } from "@/lib/time";
@@ -15,7 +15,7 @@ const TH_MONTH = new Intl.DateTimeFormat("th-TH", { month: "long", year: "numeri
 const TH_DAY = new Intl.DateTimeFormat("th-TH", { weekday: "short", day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
 const day = (d: string) => TH_DAY.format(new Date(d + "T00:00:00Z"));
 
-export default async function RacesPage({ searchParams }: { searchParams: Promise<{ month?: string; province?: string; distance?: string; q?: string; ok?: string; error?: string }> }) {
+export default async function RacesPage({ searchParams }: { searchParams: Promise<{ month?: string; province?: string; distance?: string; q?: string; new?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams;
   kickScheduler();
   const f: RaceFilter = {
@@ -23,6 +23,7 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
     province: sp.province || undefined,
     distance: DIST.some(([k]) => k && k === sp.distance) ? (sp.distance as RaceFilter["distance"]) : undefined,
     q: sp.q?.slice(0, 80) || undefined,
+    fresh: sp.new === "1",
   };
   const now = nowMs();
   const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(now + 7 * 3600e3); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + i); return d.toISOString().slice(0, 7); });
@@ -35,7 +36,7 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
   }
   const qs = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
-    const all = { month: f.month, province: f.province, distance: f.distance, q: f.q, ...patch };
+    const all = { month: f.month, province: f.province, distance: f.distance, q: f.q, new: f.fresh ? "1" : undefined, ...patch };
     for (const [k, v] of Object.entries(all)) if (v) p.set(k, v);
     const s = p.toString();
     return s ? `/races?${s}` : "/races";
@@ -56,6 +57,7 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
 
         <form className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto]" role="search">
           {f.distance && <input type="hidden" name="distance" value={f.distance} />}
+          {f.fresh && <input type="hidden" name="new" value="1" />}
           <label className="sr-only" htmlFor="q">ค้นหางานวิ่ง</label>
           <input id="q" name="q" defaultValue={f.q} placeholder="ชื่องาน สถานที่ ผู้จัด" className="min-h-11 rounded-xl border border-line-2 bg-card px-3.5 text-paper placeholder:text-[#7a827e]" />
           <label className="sr-only" htmlFor="month">เดือน</label>
@@ -71,6 +73,8 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
           <button className="min-h-11 rounded-xl bg-lime px-5 text-sm font-semibold text-ink">ค้นหา</button>
         </form>
         <nav aria-label="ระยะ" className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
+          <Link href={qs({ new: f.fresh ? undefined : "1" })} aria-current={f.fresh ? "page" : undefined}
+            className={`shrink-0 rounded-full border px-4 py-2 text-sm ${f.fresh ? "border-lime bg-lime font-semibold text-ink" : "border-lime text-lime"}`}>มาใหม่{data?.freshCount ? ` ${data.freshCount}` : ""}</Link>
           {DIST.map(([k, label]) => (
             <Link key={k || "all"} href={qs({ distance: k || undefined })} aria-current={(f.distance ?? "") === k ? "page" : undefined}
               className={`shrink-0 rounded-full border px-4 py-2 text-sm ${(f.distance ?? "") === k ? "border-lime bg-lime-soft font-semibold text-lime" : "border-line text-muted"}`}>{label}</Link>
@@ -80,7 +84,7 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
         {!isFirebaseConfigured() ? <Alert tone="warn">ระบบยังไม่ได้ตั้งค่าฐานข้อมูล</Alert>
           : failed ? <Alert tone="bad">โหลดรายการงานวิ่งไม่ได้ตอนนี้</Alert>
           : !data || data.total === 0 ? (
-            <Empty title={info?.at ? "ไม่พบงานที่ตรงกับตัวกรอง" : "กำลังเตรียมปฏิทินงานวิ่ง"}>{info?.at ? "ลองเปลี่ยนเดือน จังหวัด หรือระยะ" : "ระบบจะดึงงานวิ่งจาก PATRUNNING ให้อัตโนมัติ ลองเปิดหน้านี้อีกครั้งในอีกสักครู่"}</Empty>
+            <Empty title={f.fresh ? "ยังไม่มีงานใหม่ใน 7 วันนี้" : info?.at ? "ไม่พบงานที่ตรงกับตัวกรอง" : "กำลังเตรียมปฏิทินงานวิ่ง"}>{f.fresh ? "พองานใหม่เข้ามา ระบบจะแจ้งเตือนและขึ้นป้าย \"ใหม่\" ให้" : info?.at ? "ลองเปลี่ยนเดือน จังหวัด หรือระยะ" : "ระบบจะดึงงานวิ่งจาก PATRUNNING ให้อัตโนมัติ ลองเปิดหน้านี้อีกครั้งในอีกสักครู่"}</Empty>
           ) : (
             <>
               <p className="text-sm text-muted">{data.total} งาน{data.total > data.races.length ? ` · แสดง ${data.races.length} งานแรก` : ""}</p>
@@ -92,6 +96,7 @@ export default async function RacesPage({ searchParams }: { searchParams: Promis
                         // eslint-disable-next-line @next/next/no-img-element
                         ? <img src={r.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
                         : <span className="absolute inset-0 flex items-center justify-center text-sm text-muted">ไม่มีรูป</span>}
+                      {isNewRace(r, now) && <span className="absolute right-2 top-2 rounded-lg bg-lime px-2 py-1 text-xs font-bold text-ink">ใหม่</span>}
                       <span className="absolute left-2 top-2 rounded-lg bg-ink/85 px-2 py-1 text-xs font-semibold text-lime">{day(r.start_date)}{r.end_date !== r.start_date ? ` – ${day(r.end_date)}` : ""}</span>
                     </a>
                     <div className="flex flex-1 flex-col gap-1.5 p-4">

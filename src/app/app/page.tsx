@@ -3,7 +3,7 @@ import { RunEventButton } from "@/components/run-event-button";
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { ACTIVE_STATUSES, activeSession, getProfile, homeRaces, myAppointments, myCrews, myRegistrations, mySessions, runnerStats, unreadCount } from "@/lib/db";
+import { ACTIVE_STATUSES, activeSession, getProfile, homeRaces, isNewRace, myAppointments, myCrews, myRegistrations, mySessions, runnerStats, unreadCount } from "@/lib/db";
 import { CrewAvatar } from "@/components/crew-avatar";
 import { workoutLabel } from "@/lib/sports";
 import { Avatar, Card, Empty } from "@/components/ui";
@@ -117,7 +117,7 @@ export default async function RunnerHome() {
       {near && near.races.length > 0 && (
         <section aria-labelledby="race-h" className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <h2 id="race-h" className="text-[15px] font-semibold">{near.province ? `งานวิ่งใน${near.province}` : "งานวิ่งเร็ว ๆ นี้"}</h2>
+            <h2 id="race-h" className="flex items-center gap-2 text-[15px] font-semibold">{near.province ? `งานวิ่งใน${near.province}` : "งานวิ่งเร็ว ๆ นี้"}{near.fresh > 0 && <Link href="/races?new=1" className="rounded-full bg-lime px-2 py-0.5 text-[11px] font-bold text-ink">ใหม่ {near.fresh}</Link>}</h2>
             <Link href={near.provinceSlug ? `/races?province=${near.provinceSlug}` : "/races"} className="text-[13px] text-lime">ดูทั้งหมด ›</Link>
           </div>
           <ul className="-mx-5 flex gap-3 overflow-x-auto px-5 pb-1">
@@ -129,6 +129,7 @@ export default async function RunnerHome() {
                       // eslint-disable-next-line @next/next/no-img-element
                       ? <img src={r.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
                       : <span className="absolute inset-0 flex items-center justify-center text-xs text-muted">ไม่มีรูป</span>}
+                    {isNewRace(r, nowT) && <span className="absolute right-2 top-2 rounded-lg bg-lime px-2 py-0.5 text-[11px] font-bold text-ink">ใหม่</span>}
                     <span className="absolute left-2 top-2 rounded-lg bg-ink/85 px-2 py-0.5 text-xs font-semibold text-lime">{raceDay.format(new Date(r.start_date + "T00:00:00Z"))}</span>
                   </span>
                   <span className="flex flex-1 flex-col gap-0.5 p-3">
