@@ -126,3 +126,15 @@ export async function listRaces(f: RaceFilter, nowMs = Date.now(), limit = 60) {
 
 export const getRace = (id: string) => getDoc<Race>(C.races, id);
 export const raceSyncInfo = () => getDoc<{ at?: string; added?: number; updated?: number }>(C.meta, "races_sync");
+
+/** Races for the home page: the next ones in the runner's province if we know it, else the next ones anywhere (on-site first). */
+export async function homeRaces(city: string | null | undefined, nowMs = Date.now(), n = 8) {
+  const { races, provinces } = await listRaces({}, nowMs, 1500);
+  const onsite = races.filter((r) => !r.is_virtual);
+  const c = (city ?? "").replace(/^จังหวัด|^จ\.\s*/, "").trim().toLowerCase();
+  const prov = c ? provinces.find(([slug, name]) => name.toLowerCase().includes(c) || c.includes(name.toLowerCase()) || slug === c) : undefined;
+  const mine = prov ? onsite.filter((r) => r.province_slug === prov[0]) : [];
+  return mine.length >= 2
+    ? { races: mine.slice(0, n), province: prov![1], provinceSlug: prov![0] }
+    : { races: onsite.slice(0, n), province: null, provinceSlug: null };
+}

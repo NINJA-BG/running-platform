@@ -52,5 +52,9 @@ describe("PATRUNNING races", () => {
     expect((await dbm.listRaces({ distance: "half" }, now)).total).toBe(1);
     expect((await dbm.listRaces({ month: "2027-01" }, now)).total).toBe(1);
     expect(all.provinces).toEqual([["bangkok", "กรุงเทพมหานคร"]]);
+    const home = await dbm.homeRaces("กรุงเทพ", now, 3);
+    expect(home.province).toBe("กรุงเทพมหานคร");
+    expect(home.races).toHaveLength(3);
+    expect((await dbm.homeRaces("ภูเก็ต", now, 3)).province).toBeNull();
   });
 });

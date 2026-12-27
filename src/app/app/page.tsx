@@ -3,7 +3,7 @@ import { RunEventButton } from "@/components/run-event-button";
 import { nowMs } from "@/lib/time";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { ACTIVE_STATUSES, activeSession, myAppointments, myCrews, myRegistrations, mySessions, runnerStats, unreadCount } from "@/lib/db";
+import { ACTIVE_STATUSES, activeSession, getProfile, homeRaces, myAppointments, myCrews, myRegistrations, mySessions, runnerStats, unreadCount } from "@/lib/db";
 import { CrewAvatar } from "@/components/crew-avatar";
 import { workoutLabel } from "@/lib/sports";
 import { Avatar, Card, Empty } from "@/components/ui";
@@ -17,7 +17,8 @@ export default async function RunnerHome() {
   const user = await requireUser();
   kickStrava({ id: user.id, role: user.role });
   const nowT = nowMs();
-  const [stats, regs, sessions, unread, active, appts, crews] = await Promise.all([
+  const raceDay = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "UTC" });
+  const [stats, regs, sessions, unread, active, appts, crews, near] = await Promise.all([
     runnerStats(user.id),
     myRegistrations(user.id),
     mySessions(user.id, 1),
@@ -25,6 +26,7 @@ export default async function RunnerHome() {
     activeSession(user.id),
     myAppointments(user.id, new Date(nowT - 3 * 3600e3).toISOString(), new Date(nowT + 30 * 86400e3).toISOString()),
     myCrews(user.id),
+    getProfile(user.id).then((p) => homeRaces(p?.city, nowT, 8)).catch(() => null),
   ]);
   // Runs I'm going to: ones I posted or joined.
   const going = appts.filter((a) => a.owner_id === user.id || a.my_invite?.status === "accepted");
@@ -111,6 +113,35 @@ export default async function RunnerHome() {
           </Link>
         </div>
       </section>
+
+      {near && near.races.length > 0 && (
+        <section aria-labelledby="race-h" className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h2 id="race-h" className="text-[15px] font-semibold">{near.province ? `งานวิ่งใน${near.province}` : "งานวิ่งเร็ว ๆ นี้"}</h2>
+            <Link href={near.provinceSlug ? `/races?province=${near.provinceSlug}` : "/races"} className="text-[13px] text-lime">ดูทั้งหมด ›</Link>
+          </div>
+          <ul className="-mx-5 flex gap-3 overflow-x-auto px-5 pb-1">
+            {near.races.map((r) => (
+              <li key={r.id} className="w-[200px] shrink-0">
+                <a href={r.url} target="_blank" rel="noopener" className="flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-card">
+                  <span className="relative block aspect-[16/9] bg-ink-2">
+                    {r.image
+                      // eslint-disable-next-line @next/next/no-img-element
+                      ? <img src={r.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
+                      : <span className="absolute inset-0 flex items-center justify-center text-xs text-muted">ไม่มีรูป</span>}
+                    <span className="absolute left-2 top-2 rounded-lg bg-ink/85 px-2 py-0.5 text-xs font-semibold text-lime">{raceDay.format(new Date(r.start_date + "T00:00:00Z"))}</span>
+                  </span>
+                  <span className="flex flex-1 flex-col gap-0.5 p-3">
+                    <span className="line-clamp-2 text-sm font-semibold leading-snug">{r.title}</span>
+                    <span className="line-clamp-1 text-xs text-muted">{[r.province, r.distances_km.length ? r.distances_km.map((k) => `${k}K`).join(" ") : r.distances].filter(Boolean).join(" · ")}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[11px] text-muted">ข้อมูลจาก <a href="https://patrunning.com/" target="_blank" rel="noopener" className="underline">PATRUNNING.COM</a></p>
+        </section>
+      )}
 
       <Card className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between">
