@@ -14,7 +14,7 @@ const MSG: Record<string, [string, "ok" | "bad"]> = {
   not_configured: ["ระบบยังไม่ได้ตั้งค่า Strava", "bad"],
 };
 
-export function StravaCard({ configured, link, status }: { configured: boolean; link: { name: string | null; lastSync: string | null } | null; status: string | null }) {
+export function StravaCard({ configured, link, status, limited = false }: { configured: boolean; link: { name: string | null; lastSync: string | null } | null; status: string | null; limited?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<null | "sync" | "off">(null);
   const [msg, setMsg] = useState<[string, "ok" | "bad"] | null>(status ? MSG[status] ?? null : null);
@@ -50,7 +50,15 @@ export function StravaCard({ configured, link, status }: { configured: boolean; 
           <button type="button" disabled={busy !== null} onClick={() => { if (confirm("เลิกเชื่อม Strava? การวิ่งที่ดึงมาแล้วยังอยู่")) call("/api/strava/disconnect", "off"); }} className="min-h-11 rounded-full border border-line-2 text-sm disabled:opacity-60">{busy === "off" ? "กำลังเลิกเชื่อม…" : "เลิกเชื่อม"}</button>
         </div>
       ) : (
+        <>
+        {limited && (
+          <div role="note" className="flex flex-col gap-1.5 rounded-xl border border-[#f5a524]/50 bg-[#2a2110] px-3 py-2.5 text-[13px] leading-relaxed">
+            <p className="font-semibold text-[#f5c46a]">ตอนนี้ Strava ยังให้ Wing เชื่อมได้จำนวนจำกัด</p>
+            <p className="text-soft">ถ้ากดเชื่อมแล้วเจอ “Error 403: Limit of connected athletes exceeded” แปลว่าโควตาเต็ม เรากำลังขอ Strava เพิ่มให้ ระหว่างนี้บันทึกด้วย GPS ใน Wing หรือ <Link href="/app/runs/import" className="font-semibold text-lime underline">นำเข้าไฟล์ .fit .gpx .tcx</Link> จากนาฬิกาได้เลย</p>
+          </div>
+        )}
         <a href="/api/strava/connect" className="flex min-h-12 items-center justify-center rounded-full bg-[#fc5200] text-[15px] font-semibold text-white">เชื่อมกับ Strava</a>
+        </>
       )}
       <p className="text-[11px] leading-relaxed text-muted">
         ดึงเฉพาะ วิ่ง / วิ่งเทรล / เดิน / เดินป่า ที่มี GPS · ถ้าเวลาวิ่งตรงกับงานที่สมัครไว้ ผลจะนับเข้างานนั้นและรอผู้จัดตรวจ · ไม่มีไฟล์ในมือก็นำเข้าเองได้ที่ <Link href="/app/runs/import" className="text-lime">นำเข้าจากนาฬิกา</Link>
